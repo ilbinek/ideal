@@ -6,6 +6,10 @@ on:
     branches:
       - master
       - 'ci/**'
+    # A pushed release tag gets a run of its own. Pushing a commit to master
+    # together with its tag starts two runs for the same commit.
+    tags:
+      - 'v*'
   # Manual runs: Actions page → Run workflow, then pick the branch.
   workflow_dispatch:
 
