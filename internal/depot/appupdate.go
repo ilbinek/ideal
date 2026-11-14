@@ -93,7 +93,7 @@ func AppUpdate(opts AppUpdateOptions, progressChan chan<- ProgressUpdate) error 
 		if progressChan != nil {
 			progressChan <- ProgressUpdate{Stage: "error", Message: msg}
 		}
-		return fmt.Errorf(msg)
+		return fmt.Errorf("%s", msg)
 	}
 
 	if progressChan != nil {
