@@ -59,9 +59,6 @@ jobs:
           CGO_ENABLED=1 go test -race ./...
 
   build:
-    # A push to a ci/ branch only runs the tests. Binaries are built for
-    # master and for runs started by hand.
-    if: github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
