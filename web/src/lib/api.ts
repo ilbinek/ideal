@@ -19,6 +19,7 @@ import type {
   RConStatus,
   ServerAutomation,
   ServerAutomationSettings,
+  SiteSettings,
   ServerEvent,
   ServerKeysResponse,
   ServerMod,
@@ -319,6 +320,12 @@ export const api = {
     request<ServerEvent[]>(
       `/api/servers/${id}/events?limit=${limit}${before ? `&before=${before}` : ""}`,
     ),
+  getSiteSettings: () => request<SiteSettings>("/api/settings/site"),
+  saveSiteSettings: (settings: SiteSettings) =>
+    request<SiteSettings>("/api/settings/site", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    }),
   getAutomationSettings: () => request<AutomationSettings>("/api/settings/automation"),
   saveAutomationSettings: (settings: AutomationSettings) =>
     request<AutomationSettings>("/api/settings/automation", {

@@ -48,9 +48,15 @@ export function Login() {
       ? "Steam sign-in was cancelled."
       : steamError === "steam_unauthorized"
         ? "Your Steam account is not authorized. Ask an admin to add you."
-        : steamError
-          ? "Steam sign-in failed. Try again."
-          : null;
+        : steamError === "steam_not_configured"
+          ? "Steam sign-in is not set up yet. An admin has to sign in with the password and set the site address in Settings."
+          : steamError === "steam_wrong_address"
+            ? "Steam sign-in is not available at this address. Open the site at the address your admin gave you."
+            : steamError
+              ? "Steam sign-in failed. Try again."
+              : null;
+  // Unknown (older server) counts as available.
+  const steamAvailable = session.data?.steamLoginEnabled !== false;
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
@@ -105,17 +111,25 @@ export function Login() {
           {steamErrorMessage && (
             <p className="text-sm text-destructive">{steamErrorMessage}</p>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            asChild
-          >
-            <a href="/api/auth/steam">
-              <SteamIcon className="size-4" />
-              Sign in through Steam
-            </a>
-          </Button>
+          {steamAvailable ? (
+            <Button type="button" variant="outline" className="w-full" asChild>
+              <a href="/api/auth/steam">
+                <SteamIcon className="size-4" />
+                Sign in through Steam
+              </a>
+            </Button>
+          ) : (
+            <>
+              <Button type="button" variant="outline" className="w-full" disabled>
+                <SteamIcon className="size-4" />
+                Sign in through Steam
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Steam sign-in is off until an admin signs in with the password and sets the
+                site address in Settings.
+              </p>
+            </>
+          )}
         </CardContent>
       </Card>
       <CookieNotice />

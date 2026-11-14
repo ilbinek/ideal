@@ -18,12 +18,14 @@ import { useToast } from "@/components/ui/toast";
 import { SteamLogin } from "@/components/SteamLogin";
 import { PageHeader } from "@/components/PageHeader";
 import { AutomationSettingsCard } from "@/components/AutomationSettingsCard";
+import { SiteAddressCard } from "@/components/SiteAddressCard";
 
 export function SettingsPage() {
   return (
     <div className="flex flex-col gap-6">
       <SettingsForm />
       {/* Outside the form: it saves on its own, so Enter here can't submit the rest. */}
+      <SiteAddressCard />
       <AutomationSettingsCard />
     </div>
   );

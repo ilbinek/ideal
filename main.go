@@ -30,6 +30,7 @@ func main() {
 	defer database.Close()
 
 	auth.StartSessionCleanup()
+	auth.WarnIfSteamLoginUnconfigured()
 
 	server.Init()
 

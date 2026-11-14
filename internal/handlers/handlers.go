@@ -36,6 +36,8 @@ func APIHandler() http.Handler {
 	// Settings (full admin)
 	mux.HandleFunc("GET /api/settings", apiFullAdmin(GetSettingsHandler))
 	mux.HandleFunc("POST /api/settings", apiFullAdmin(SaveSettingsAPIHandler))
+	mux.HandleFunc("GET /api/settings/site", apiFullAdmin(GetSiteSettingsHandler))
+	mux.HandleFunc("PUT /api/settings/site", apiFullAdmin(PutSiteSettingsHandler))
 
 	// Steam login (built-in gosteam downloader) — full admin
 	mux.HandleFunc("GET /api/steam/status", apiFullAdmin(SteamStatusHandler))

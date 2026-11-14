@@ -56,6 +56,8 @@ func SessionHandler(w http.ResponseWriter, r *http.Request) {
 	p := auth.LoadPrincipal(r)
 	resp := map[string]interface{}{
 		"authenticated": p != nil,
+		// The login page needs this before anyone is signed in.
+		"steamLoginEnabled": auth.SteamLoginEnabled(),
 	}
 	if p == nil {
 		writeJSON(w, http.StatusOK, resp)

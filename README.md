@@ -149,7 +149,14 @@ The mode applies on the **next** server start (running processes/containers are 
 | `password` | Bootstrap admin password (password login). Always has full access. |
 | `port` | HTTP listen port (unless overridden by `IDEAL_LISTEN`). |
 
-Steam OpenID login is always available. Behind a reverse proxy, set `X-Forwarded-Proto` and `X-Forwarded-Host` (or Host) so Steam callback URLs match the browser URL.
+### Site address and Steam sign-in
+
+Steam sign-in works only at the addresses listed under **Settings → Site address**, for example `https://ideal.example.com`. Until a full admin has saved at least one, Steam sign-in is off and only the password admin can log in. After upgrading from 1.0.6 or earlier, sign in with the password once and set it.
+
+Ideal needs to be told its own address because it checks that Steam approved the sign-in for this site and not for another one. It cannot take the address from the request, since whoever sends a request chooses its `Host` header.
+
+- List every address people use, up to five: a public name and a LAN address are two addresses. `http://` and `https://` are different addresses too.
+- Behind a reverse proxy, forward `X-Forwarded-Proto` and `X-Forwarded-Host` (or `Host`) so Ideal can tell which of the listed addresses a visitor is on. Those headers only pick from the list; they never add to it.
 
 Steam credentials, downloader choice, and related options live in the SQLite database and are edited in the **Settings** UI — not in `config.json`.
 
@@ -158,7 +165,20 @@ Steam credentials, downloader choice, and related options live in the SQLite dat
 - **Password admin** — logs in with `config.json` `password`; always full admin.
 - **Steam users** — must be added manually on the **Users** page (SteamID64 or steamcommunity.com profile/vanity URL) before they can sign in. Grant roles there as needed.
 - **Roles:** full admin; manage mods; manage branches; per-server admin (assigned servers only).
+- **What a per-server admin cannot do**, because it reaches outside their server's folder:
+  - add or change a **custom mod path** or scan a host folder for mods (they can still enable, disable, reorder and remove the custom mods already on the server);
+  - set **extra launch parameters** that name a file or folder, such as `-mod=`, `-profiles=`, `-config=` or `-bepath=`. Tuning switches such as `-limitFPS=60`, `-autoInit` or `-enableHT` are allowed.
+
+  A full admin does both.
 - Sessions are stored in SQLite and last 30 days (survive restarts).
+
+### Names and paths Ideal refuses
+
+- A **profile name** becomes a folder under `servers/<slug>/profiles`, so it cannot contain slashes, `..`, or any of `< > : " | ? *`, and cannot start or end with a dot. New names are limited to 64 characters and cannot be `home`, `users` or `battleye`.
+- A **custom mod path** cannot be Ideal's data folder, a folder that contains it, or anything inside `servers/` or `.gosteam/`. Keep local mods in a folder of their own.
+- **`-bepath`** must point inside the server's own folder.
+
+A server whose stored value breaks one of these rules is listed in the log at start-up and will not start until the value is changed. A custom mod that is refused shows the reason on the server's Mods tab.
 
 ### Environment variables
 

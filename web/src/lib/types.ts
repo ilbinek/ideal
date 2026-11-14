@@ -111,9 +111,16 @@ export interface SessionPermissions {
 
 export interface Session {
   authenticated: boolean;
+  /** False until a full admin has set the site address in Settings. */
+  steamLoginEnabled?: boolean;
   subjectType?: "password_admin" | "user";
   user?: SessionUser;
   permissions?: SessionPermissions;
+}
+
+/** The addresses this installation is reached under; Steam sign-in works only at these. */
+export interface SiteSettings {
+  siteUrls: string[];
 }
 
 export interface AppUser {

@@ -140,6 +140,9 @@ func migrate() error {
 	if err := migrateAutomation(); err != nil {
 		return err
 	}
+	if err := migrateSite(); err != nil {
+		return err
+	}
 	return migrateUsers()
 }
 
