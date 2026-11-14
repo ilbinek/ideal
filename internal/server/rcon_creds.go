@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"math/big"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"arma3modmanager/internal/database"
+	"arma3modmanager/internal/utils"
 )
 
 // RConStatus is what the API may say about a server's RCON setup. It deliberately
@@ -59,25 +61,38 @@ func customBEPath(extraLaunchParams string) string {
 	return ""
 }
 
+// ErrBEPathOutsideInstance marks a -bepath that leads out of the server's folder.
+var ErrBEPathOutsideInstance = errors.New("-bepath must be a folder inside this server's own folder")
+
 // battleyeConfigDir finds where this server's RCON config lives: a custom -bepath,
 // or profiles/BattlEye inside the instance. The instance's root battleye entry is
 // a link shared by every server on the branch and must never be used.
-func battleyeConfigDir(instanceDir, extraLaunchParams string) string {
+//
+// IDEAL reads and writes the RCON password in this folder, so a -bepath that
+// leaves the instance, by "..", by an absolute path or through a link such as
+// that shared battleye entry, is refused: it would hand one server's admin
+// another server's RCON config.
+func battleyeConfigDir(instanceDir, extraLaunchParams string) (string, error) {
 	if custom := customBEPath(extraLaunchParams); custom != "" {
-		if filepath.IsAbs(custom) {
-			return custom
+		dir := custom
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(instanceDir, dir)
 		}
-		return filepath.Join(instanceDir, custom)
+		dir = filepath.Clean(dir)
+		if !utils.ResolvedPathWithin(instanceDir, dir) {
+			return "", ErrBEPathOutsideInstance
+		}
+		return dir, nil
 	}
 	profiles := filepath.Join(instanceDir, "profiles")
 	if entries, err := os.ReadDir(profiles); err == nil {
 		for _, e := range entries {
 			if e.IsDir() && strings.EqualFold(e.Name(), "battleye") {
-				return filepath.Join(profiles, e.Name())
+				return filepath.Join(profiles, e.Name()), nil
 			}
 		}
 	}
-	return filepath.Join(profiles, "BattlEye")
+	return filepath.Join(profiles, "BattlEye"), nil
 }
 
 // beConfigStem is the config's base name, which follows the server binary.
@@ -170,8 +185,12 @@ func serverBinaryName(srv *database.Server) string {
 	return "arma3server_x64"
 }
 
-func serverBEPaths(srv *database.Server) (dir, stem string) {
-	return battleyeConfigDir(InstanceDir(srv.Slug), srv.ExtraLaunchParams), beConfigStem(serverBinaryName(srv))
+func serverBEPaths(srv *database.Server) (dir, stem string, err error) {
+	dir, err = battleyeConfigDir(InstanceDir(srv.Slug), srv.ExtraLaunchParams)
+	if err != nil {
+		return "", "", err
+	}
+	return dir, beConfigStem(serverBinaryName(srv)), nil
 }
 
 // serverUsesBattleye reads the server.cfg BattlEye setting.
@@ -187,7 +206,10 @@ func serverUsesBattleye(srv *database.Server) bool {
 // the config is incomplete, in which case RCON shouldn't be tried at all.
 func loadRCon(srv *database.Server) (status RConStatus, creds rconCreds, usable bool) {
 	status.BattleyeEnabled = serverUsesBattleye(srv)
-	dir, stem := serverBEPaths(srv)
+	dir, stem, err := serverBEPaths(srv)
+	if err != nil {
+		return status, rconCreds{}, false
+	}
 	path, _ := findBEConfig(dir, stem)
 	if path == "" {
 		return status, rconCreds{}, false
@@ -221,7 +243,10 @@ func GetRConStatus(serverID int) (RConStatus, error) {
 // restoreBEConfig puts the base config back if only an active copy survived, as
 // happens after a crash. Without it BattlEye would start with no RCON at all.
 func restoreBEConfig(srv *database.Server) error {
-	dir, stem := serverBEPaths(srv)
+	dir, stem, err := serverBEPaths(srv)
+	if err != nil {
+		return err
+	}
 	path, isBase := findBEConfig(dir, stem)
 	if path == "" || isBase {
 		return nil
@@ -262,7 +287,10 @@ func GenerateRConConfig(serverID int) (*RConGenerateResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, stem := serverBEPaths(srv)
+	dir, stem, err := serverBEPaths(srv)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil, fmt.Errorf("create BattlEye folder: %w", err)
 	}
@@ -366,7 +394,10 @@ func pickRConPort(srv *database.Server) (int, error) {
 		if s.ID == srv.ID {
 			continue
 		}
-		dir, stem := serverBEPaths(s)
+		dir, stem, err := serverBEPaths(s)
+		if err != nil {
+			continue
+		}
 		if path, _ := findBEConfig(dir, stem); path != "" {
 			if data, err := os.ReadFile(path); err == nil {
 				if p, err := strconv.Atoi(parseBEConfig(string(data))["rconport"]); err == nil {

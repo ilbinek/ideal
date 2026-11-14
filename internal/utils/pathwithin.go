@@ -38,6 +38,35 @@ func PathWithin(root, path string) bool {
 	return ok
 }
 
+// resolveDeepestExisting resolves the links in the part of path that exists and
+// re-attaches the rest, so a path that is still to be created can be compared.
+func resolveDeepestExisting(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return filepath.Clean(path)
+	}
+	rest := ""
+	for cur := abs; ; cur = filepath.Dir(cur) {
+		if real, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+	}
+}
+
+// ResolvedPathWithin is PathWithin after resolving links on both sides. Use it
+// when the folder below root may contain links that lead elsewhere.
+func ResolvedPathWithin(root, path string) bool {
+	if !PathWithin(root, path) {
+		return false
+	}
+	return PathWithin(resolveDeepestExisting(root), resolveDeepestExisting(path))
+}
+
 // PathStrictlyWithin reports whether path lies below root and is not root itself.
 func PathStrictlyWithin(root, path string) bool {
 	rel, ok := relWithin(root, path)

@@ -904,6 +904,11 @@ function OverviewTab({
           <div className="flex flex-col gap-1">
             <Label>Extra launch params</Label>
             <Input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="-nosound" />
+            <p className="text-xs text-muted-foreground">
+              {isFullAdmin
+                ? "-bepath must stay inside this server's folder."
+                : "Tuning switches such as -limitFPS=60, -autoInit or -enableHT can be set here. Parameters that name a file or folder (-mod, -profiles, -bepath and the like) need a full admin."}
+            </p>
           </div>
           <div className="flex flex-col gap-2">
             <Label>Creator DLCs</Label>

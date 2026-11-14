@@ -49,6 +49,9 @@ func BuildLaunchArgs(serverID int) (*LaunchArgs, error) {
 	if _, err := SafeProfileName(srv.ProfileName); err != nil {
 		return nil, fmt.Errorf("server %q cannot start until its profile name is changed: %w", srv.Name, err)
 	}
+	if _, err := battleyeConfigDir(instanceDir, srv.ExtraLaunchParams); err != nil {
+		return nil, fmt.Errorf("server %q cannot start until its extra launch parameters are changed: %w", srv.Name, err)
+	}
 	profileProfilesArg, profileNameArg := serverProfileLaunchArgs(srv.ProfileName)
 	args := []string{
 		"-port=" + fmt.Sprint(srv.GamePort),

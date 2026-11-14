@@ -81,24 +81,24 @@ func TestReadCredsBattleyeOff(t *testing.T) {
 
 func TestReadCredsCustomBepath(t *testing.T) {
 	instance := t.TempDir()
-	if got := battleyeConfigDir(instance, `-limitFPS=60 -BEpath=custom\be`); got != filepath.Join(instance, `custom\be`) {
-		t.Fatalf("relative: %q", got)
+	if got, err := battleyeConfigDir(instance, `-limitFPS=60 -BEpath=custom\be`); err != nil || got != filepath.Join(instance, `custom\be`) {
+		t.Fatalf("relative: %q, %v", got, err)
 	}
 	abs := filepath.Join(instance, "elsewhere")
-	if got := battleyeConfigDir(instance, "-bepath="+abs); got != abs {
-		t.Fatalf("absolute: %q", got)
+	if got, err := battleyeConfigDir(instance, "-bepath="+abs); err != nil || got != abs {
+		t.Fatalf("absolute: %q, %v", got, err)
 	}
 	// No -bepath: an existing folder is matched whatever its case.
 	lower := filepath.Join(instance, "profiles", "battleye")
 	if err := os.MkdirAll(lower, 0755); err != nil {
 		t.Fatal(err)
 	}
-	got := battleyeConfigDir(instance, "-limitFPS=60")
-	if !strings.EqualFold(got, lower) {
-		t.Fatalf("existing folder: %q", got)
+	got, err := battleyeConfigDir(instance, "-limitFPS=60")
+	if err != nil || !strings.EqualFold(got, lower) {
+		t.Fatalf("existing folder: %q, %v", got, err)
 	}
-	if got := battleyeConfigDir(t.TempDir(), ""); !strings.HasSuffix(got, filepath.Join("profiles", "BattlEye")) {
-		t.Fatalf("default: %q", got)
+	if got, err := battleyeConfigDir(t.TempDir(), ""); err != nil || !strings.HasSuffix(got, filepath.Join("profiles", "BattlEye")) {
+		t.Fatalf("default: %q, %v", got, err)
 	}
 }
 
@@ -190,7 +190,10 @@ func TestGenerateAndLoadEndToEnd(t *testing.T) {
 	}
 
 	// The written config must stay inside this instance's profiles folder.
-	dir, stem := serverBEPaths(srv)
+	dir, stem, err := serverBEPaths(srv)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.HasPrefix(dir, filepath.Join(InstanceDir(srv.Slug), "profiles")) {
 		t.Fatalf("config dir %q", dir)
 	}

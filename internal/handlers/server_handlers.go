@@ -357,6 +357,23 @@ func UpdateServerHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Extra launch parameters are appended to the ones IDEAL builds and can name
+	// any path on the host, so a per-server admin may only leave them as they are
+	// or use the parameters that name none.
+	p := auth.FromContext(r.Context())
+	isFullAdmin := p != nil && p.IsFullAdmin
+	if strings.TrimSpace(body.ExtraLaunchParams) != strings.TrimSpace(existing.ExtraLaunchParams) {
+		if !isFullAdmin {
+			if err := server.CheckRestrictedLaunchParams(body.ExtraLaunchParams); err != nil {
+				writeError(w, http.StatusForbidden, err.Error())
+				return
+			}
+		}
+		if err := server.ValidateLaunchParamPaths(existing.Slug, body.ExtraLaunchParams); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	modsetChanged := !modsetIDsEqual(existing.ModsetID, body.ModsetID)
 	cdlcsChanged := !stringSlicesEqual(existing.EnabledCdlcs, database.DecodeCdlcs(database.EncodeCdlcs(body.EnabledCdlcs)))
 	if err := database.UpdateServer(id, body.Name, body.BranchID, body.ModsetID, body.GamePort, body.SteamPort, body.ProfileName, body.ServerBinary, body.ExtraLaunchParams, body.EnabledCdlcs); err != nil {
@@ -364,8 +381,7 @@ func UpdateServerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p := auth.FromContext(r.Context())
-	if p != nil && p.IsFullAdmin {
+	if isFullAdmin {
 		if body.CPUAffinity != nil {
 			affinityCSV, err := normalizeAndCheckAffinity(id, *body.CPUAffinity)
 			if err != nil {
