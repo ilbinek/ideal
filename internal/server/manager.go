@@ -100,6 +100,7 @@ var nextInstanceGen uint64
 // Init reconciles DB state on startup and re-adopts still-running processes
 // so metrics, watchers, and Stop keep working across Ideal restarts.
 func Init() {
+	warnUnsafeProfileNames()
 	resumeStops := ReconcileStatuses()
 	ReconcileHeadlessStatuses()
 	Default.adoptOrphans()

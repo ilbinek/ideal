@@ -158,6 +158,9 @@ export function ServerCreate() {
               value={profileName}
               onChange={(e) => setProfileName(e.target.value)}
             />
+            <p className="text-xs text-muted-foreground">
+              Becomes a folder under profiles/, so no slashes and no dot at the start or end.
+            </p>
           </div>
 
           {error && <p className="text-sm text-destructive">{error}</p>}

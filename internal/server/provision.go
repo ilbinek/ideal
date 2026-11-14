@@ -45,9 +45,9 @@ func ProvisionServer(serverID int) error {
 			return err
 		}
 	}
-	profileName := srv.ProfileName
-	if profileName == "" {
-		profileName = "Server"
+	profileName, err := SafeProfileName(srv.ProfileName)
+	if err != nil {
+		return fmt.Errorf("server %q cannot be provisioned until its profile name is changed: %w", srv.Name, err)
 	}
 	if err := os.MkdirAll(filepath.Join(instanceDir, "profiles", "home", profileName), 0755); err != nil {
 		return err

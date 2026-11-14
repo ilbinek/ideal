@@ -204,7 +204,11 @@ func (m *Manager) startHeadlessCtx(ctx context.Context, serverID, slot int) erro
 	if err := EnsureHeadlessClientsInCfg(srv.Slug); err != nil {
 		log.Printf("[HC] warn: ensure server.cfg HC allowlist: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Join(InstanceDir(srv.Slug), "profiles", "home", hc.ProfileName), 0755); err != nil {
+	hcProfile, err := SafeProfileName(hc.ProfileName)
+	if err != nil {
+		return fmt.Errorf("headless client %d cannot start: %w", slot, err)
+	}
+	if err := os.MkdirAll(filepath.Join(InstanceDir(srv.Slug), "profiles", "home", hcProfile), 0755); err != nil {
 		return err
 	}
 

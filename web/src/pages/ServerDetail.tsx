@@ -897,6 +897,9 @@ function OverviewTab({
           <div className="flex flex-col gap-1">
             <Label>Profile name</Label>
             <Input value={profileName} onChange={(e) => setProfileName(e.target.value)} />
+            <p className="text-xs text-muted-foreground">
+              Becomes a folder under profiles/, so no slashes and no dot at the start or end.
+            </p>
           </div>
           <div className="flex flex-col gap-1">
             <Label>Extra launch params</Label>

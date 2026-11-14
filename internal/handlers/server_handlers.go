@@ -244,6 +244,11 @@ func CreateServerHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and branchId required")
 		return
 	}
+	body.ProfileName = strings.TrimSpace(body.ProfileName)
+	if err := server.ValidateNewProfileName(body.ProfileName); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if body.GamePort == 0 {
 		body.GamePort = 2302
 	}
@@ -345,6 +350,11 @@ func UpdateServerHandler(w http.ResponseWriter, r *http.Request) {
 	existing, err := database.GetServer(id)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "server not found")
+		return
+	}
+	body.ProfileName = strings.TrimSpace(body.ProfileName)
+	if err := server.ValidateProfileNameChange(existing.ProfileName, body.ProfileName); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	modsetChanged := !modsetIDsEqual(existing.ModsetID, body.ModsetID)
@@ -1008,6 +1018,15 @@ func PutServerConfigHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// profileErrorStatus answers 400 for a profile name that is refused, so the
+// caller sees it as something to fix in the server's settings.
+func profileErrorStatus(err error, fallback int) int {
+	if errors.Is(err, server.ErrInvalidProfileName) {
+		return http.StatusBadRequest
+	}
+	return fallback
+}
+
 func ListProfileFilesHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
@@ -1021,7 +1040,7 @@ func ListProfileFilesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	files, err := server.ListProfileFiles(srv.Slug, srv.ProfileName)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, profileErrorStatus(err, http.StatusInternalServerError), err.Error())
 		return
 	}
 	if files == nil {
@@ -1044,7 +1063,7 @@ func GetProfileFileHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	content, err := server.ReadProfileFile(srv.Slug, srv.ProfileName, filename)
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeError(w, profileErrorStatus(err, http.StatusNotFound), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"content": content})
@@ -1070,7 +1089,7 @@ func PutProfileFileHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := server.WriteProfileFile(srv.Slug, srv.ProfileName, filename, body.Content); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, profileErrorStatus(err, http.StatusInternalServerError), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

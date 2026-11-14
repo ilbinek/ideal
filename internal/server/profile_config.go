@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"arma3modmanager/internal/utils"
 )
 
 // ProfileFileEntry describes an editable file in a server profile directory.
@@ -16,10 +18,13 @@ type ProfileFileEntry struct {
 	ModTime string `json:"modTime"`
 }
 
+// normalizeProfileName trims a name and applies the default. It does not check
+// the name: the helpers below build paths from it and are only reached through
+// resolveProfileDir, which has checked it.
 func normalizeProfileName(profileName string) string {
 	name := strings.TrimSpace(profileName)
 	if name == "" {
-		return "Server"
+		return DefaultProfileName
 	}
 	return name
 }
@@ -76,16 +81,32 @@ func discoverProfileDirByWalk(slug, profileName string) string {
 	return found
 }
 
-func resolveProfileDir(slug, profileName string) string {
-	for _, dir := range profileDirCandidates(slug, profileName) {
+// resolveProfileDir returns the folder holding the server's profile files. It
+// fails for a profile name that is not safe to use as a folder name, and for any
+// result that is not inside the instance's own profiles folder.
+func resolveProfileDir(slug, profileName string) (string, error) {
+	name, err := SafeProfileName(profileName)
+	if err != nil {
+		return "", err
+	}
+	dir := pickProfileDir(slug, name)
+	profilesRoot := filepath.Join(InstanceDir(slug), "profiles")
+	if !utils.PathWithin(profilesRoot, dir) {
+		return "", invalidProfileName("it does not lead to a folder inside this server's profiles")
+	}
+	return dir, nil
+}
+
+func pickProfileDir(slug, name string) string {
+	for _, dir := range profileDirCandidates(slug, name) {
 		if dirHasProfileFiles(dir) {
 			return dir
 		}
 	}
-	if dir := discoverProfileDirByWalk(slug, profileName); dir != "" {
+	if dir := discoverProfileDirByWalk(slug, name); dir != "" {
 		return dir
 	}
-	return canonicalProfileDir(slug, profileName)
+	return canonicalProfileDir(slug, name)
 }
 
 func validateProfileFilename(filename string) error {
@@ -104,7 +125,10 @@ func validateProfileFilename(filename string) error {
 
 // ListProfileFiles returns editable files in the server's profile directory.
 func ListProfileFiles(slug, profileName string) ([]ProfileFileEntry, error) {
-	dir := resolveProfileDir(slug, profileName)
+	dir, err := resolveProfileDir(slug, profileName)
+	if err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -142,7 +166,11 @@ func ReadProfileFile(slug, profileName, filename string) (string, error) {
 	if err := validateProfileFilename(filename); err != nil {
 		return "", err
 	}
-	path := filepath.Join(resolveProfileDir(slug, profileName), filename)
+	dir, err := resolveProfileDir(slug, profileName)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, filename)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -158,7 +186,10 @@ func WriteProfileFile(slug, profileName, filename, content string) error {
 	if err := validateProfileFilename(filename); err != nil {
 		return err
 	}
-	dir := resolveProfileDir(slug, profileName)
+	dir, err := resolveProfileDir(slug, profileName)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}

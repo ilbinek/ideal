@@ -46,6 +46,9 @@ func BuildLaunchArgs(serverID int) (*LaunchArgs, error) {
 	binaryName := filepath.Base(filepath.FromSlash(binaryRel))
 	binaryPath := filepath.Join(instanceDir, binaryName)
 
+	if _, err := SafeProfileName(srv.ProfileName); err != nil {
+		return nil, fmt.Errorf("server %q cannot start until its profile name is changed: %w", srv.Name, err)
+	}
 	profileProfilesArg, profileNameArg := serverProfileLaunchArgs(srv.ProfileName)
 	args := []string{
 		"-port=" + fmt.Sprint(srv.GamePort),
@@ -113,6 +116,9 @@ func BuildHeadlessLaunchArgs(serverID, slot int) (*LaunchArgs, error) {
 	profileName := strings.TrimSpace(hc.ProfileName)
 	if profileName == "" {
 		profileName = database.HeadlessProfileName(srv.Name, srv.Slug, slot)
+	}
+	if _, err := SafeProfileName(profileName); err != nil {
+		return nil, fmt.Errorf("headless client %d cannot start: %w", slot, err)
 	}
 
 	args := []string{

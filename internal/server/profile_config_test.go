@@ -60,7 +60,10 @@ func TestResolveProfileDirPrefersCanonical(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := resolveProfileDir(slug, name)
+	got, err := resolveProfileDir(slug, name)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got != canonical {
 		t.Fatalf("resolveProfileDir() = %q, want canonical %q", got, canonical)
 	}
@@ -80,7 +83,10 @@ func TestResolveProfileDirLegacyHomeNestedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := resolveProfileDir(slug, name)
+	got, err := resolveProfileDir(slug, name)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got != legacy {
 		t.Fatalf("resolveProfileDir() = %q, want legacy %q", got, legacy)
 	}
@@ -100,7 +106,10 @@ func TestResolveProfileDirLegacyUsersNestedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := resolveProfileDir(slug, name)
+	got, err := resolveProfileDir(slug, name)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got != legacy {
 		t.Fatalf("resolveProfileDir() = %q, want legacy %q", got, legacy)
 	}
@@ -120,7 +129,10 @@ func TestResolveProfileDirLegacyFlatPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := resolveProfileDir(slug, name)
+	got, err := resolveProfileDir(slug, name)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got != legacy {
 		t.Fatalf("resolveProfileDir() = %q, want legacy %q", got, legacy)
 	}
