@@ -218,6 +218,8 @@ export interface ServerMod {
   enabled?: boolean;
   source?: string;
   sortOrder?: number;
+  /** Why a custom path is not being used (read-only, set by the server). */
+  pathError?: string;
 }
 
 export interface ServerKey {

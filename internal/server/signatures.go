@@ -89,7 +89,10 @@ func ServerModSignatures(serverID int) (map[int]utils.SignatureReport, error) {
 				dir = modGenerationContentDir(serverID, mod)
 			}
 		} else if sm.CustomPath != "" {
-			dir = sm.CustomPath
+			// A path that is refused is reported as unknown rather than read.
+			if custom, err := ResolveCustomModPath(sm.CustomPath); err == nil {
+				dir = custom.RealPath
+			}
 		}
 		out[sm.ID] = utils.CheckModSignatures(dir, serverKeys)
 	}

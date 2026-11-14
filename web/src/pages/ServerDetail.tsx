@@ -531,7 +531,7 @@ export function ServerDetail() {
       {tab === "overview" && (
         <OverviewTab serverId={serverId} srv={srv} isFullAdmin={perms.isFullAdmin} />
       )}
-      {tab === "mods" && <ModsTab serverId={serverId} />}
+      {tab === "mods" && <ModsTab serverId={serverId} isFullAdmin={perms.isFullAdmin} />}
       {tab === "keys" && <KeysTab serverId={serverId} />}
       {tab === "config" && <ConfigTab serverId={serverId} serverStatus={status} />}
       {tab === "logs" && <LogsTab serverId={serverId} isRunning={isRunning} />}
@@ -1111,7 +1111,7 @@ function OverviewTab({
   );
 }
 
-function ModsTab({ serverId }: { serverId: number }) {
+function ModsTab({ serverId, isFullAdmin }: { serverId: number; isFullAdmin: boolean }) {
   const queryClient = useQueryClient();
   const serverMods = useQuery({
     queryKey: ["serverMods", serverId],
@@ -1129,6 +1129,7 @@ function ModsTab({ serverId }: { serverId: number }) {
   const [customPath, setCustomPath] = useState("");
   const [folderPath, setFolderPath] = useState("");
   const [scanMsg, setScanMsg] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState("");
 
   useEffect(() => {
     if (serverMods.data) setMods(serverMods.data);
@@ -1136,7 +1137,11 @@ function ModsTab({ serverId }: { serverId: number }) {
 
   const save = useMutation({
     mutationFn: () => api.putServerMods(serverId, mods),
+    onError: (err) => {
+      setSaveError(err instanceof Error ? err.message : "Failed to save mods");
+    },
     onSuccess: () => {
+      setSaveError("");
       queryClient.invalidateQueries({ queryKey: ["serverMods", serverId] });
       queryClient.invalidateQueries({ queryKey: ["serverKeys", serverId] });
       queryClient.invalidateQueries({ queryKey: ["serverModSignatures", serverId] });
@@ -1215,6 +1220,7 @@ function ModsTab({ serverId }: { serverId: number }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {isFullAdmin && (
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Add from folder</CardTitle>
@@ -1251,13 +1257,15 @@ function ModsTab({ serverId }: { serverId: number }) {
           {scanMsg && <p className="text-xs text-muted-foreground">{scanMsg}</p>}
         </CardContent>
       </Card>
+      )}
 
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Add mods</CardTitle>
           <CardDescription>
-            Workshop downloads or a single custom mod path. Custom paths are mirrored with
-            lowercase names for Linux.
+            {isFullAdmin
+              ? "Workshop downloads or a single custom mod path. Custom paths are mirrored with lowercase names for Linux."
+              : "Workshop downloads. A custom mod path names a folder on the host, so only a full admin can add or change one; you can still switch the existing ones on and off."}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -1281,17 +1289,21 @@ function ModsTab({ serverId }: { serverId: number }) {
                 ))}
             </select>
           </div>
-          <div className="flex flex-[2] flex-col gap-1">
-            <Label>Custom mod path</Label>
-            <Input
-              value={customPath}
-              onChange={(e) => setCustomPath(e.target.value)}
-              placeholder="/path/to/mod"
-            />
-          </div>
-          <Button variant="outline" onClick={addCustom}>
-            Add custom
-          </Button>
+          {isFullAdmin && (
+            <>
+              <div className="flex flex-[2] flex-col gap-1">
+                <Label>Custom mod path</Label>
+                <Input
+                  value={customPath}
+                  onChange={(e) => setCustomPath(e.target.value)}
+                  placeholder="/path/to/mod"
+                />
+              </div>
+              <Button variant="outline" onClick={addCustom}>
+                Add custom
+              </Button>
+            </>
+          )}
         </CardContent>
       </Card>
 
@@ -1315,9 +1327,12 @@ function ModsTab({ serverId }: { serverId: number }) {
               </div>
             )}
           </div>
-          <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
-            Save & provision
-          </Button>
+          <div className="flex flex-col items-end gap-1">
+            <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
+              Save & provision
+            </Button>
+            {saveError && <p className="max-w-xs text-right text-xs text-destructive">{saveError}</p>}
+          </div>
         </CardHeader>
         <CardContent>
           {!mods.length ? (
@@ -1356,6 +1371,11 @@ function ModsTab({ serverId }: { serverId: number }) {
                       <div className="flex items-center gap-2">
                         {signatureFor(m) && <SignatureBadge report={signatureFor(m)} />}
                         <span>{m.label}</span>
+                        {m.pathError && (
+                          <Badge variant="destructive" title={m.pathError} className="shrink-0">
+                            not used
+                          </Badge>
+                        )}
                         <LoadModeBadge
                           mode={modLoadMode(m)}
                           // A key-only mod without a usable key gets clients kicked.
@@ -1363,8 +1383,9 @@ function ModsTab({ serverId }: { serverId: number }) {
                         />
                       </div>
                     </TableCell>
-                    <TableCell className="max-w-[240px] truncate text-xs text-muted-foreground">
-                      {sourceLabel(m)}
+                    <TableCell className="max-w-[240px] text-xs text-muted-foreground">
+                      <div className="truncate">{sourceLabel(m)}</div>
+                      {m.pathError && <div className="text-destructive">{m.pathError}</div>}
                     </TableCell>
                     <TableCell className="min-w-[200px]">
                       <Select

@@ -75,21 +75,6 @@ func EnsureUniqueSlug(base string, exists func(slug string) bool) string {
 	return base + "-" + fmt.Sprintf("%d", os.Getpid())
 }
 
-// ValidateCustomModPath checks that a path looks like an Arma mod folder.
-func ValidateCustomModPath(path string) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("path does not exist: %w", err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("path is not a directory")
-	}
-	if !utils.LooksLikeArmaMod(path) {
-		return fmt.Errorf("path does not look like an Arma mod (missing mod.cpp or addons/)")
-	}
-	return nil
-}
-
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
@@ -181,16 +166,21 @@ func ModLinkNameForServer(serverID int, slug string, sm database.ServerMod) (lin
 		return linkName, srcPath, true
 	}
 	if sm.CustomPath != "" {
-		if err := ValidateCustomModPath(sm.CustomPath); err != nil {
+		custom, err := ResolveCustomModPath(sm.CustomPath)
+		if err != nil {
 			return "", "", false
 		}
 		// All custom/local paths get a lowercased file-symlink mirror (Linux casing).
-		linkName = strings.ToLower(filepath.Base(sm.CustomPath))
-		srcPath = utils.LocalModsMirrorPath(slug, sm.CustomPath)
-		if syncErr := utils.SyncModMirror(sm.CustomPath, srcPath); syncErr != nil {
+		// The mirror is built from the resolved folder, so a mod folder that is
+		// itself a link is still walked.
+		srcPath, err = utils.LocalModsMirrorPath(slug, custom.LinkName)
+		if err != nil {
 			return "", "", false
 		}
-		return linkName, srcPath, true
+		if syncErr := utils.SyncModMirror(custom.RealPath, srcPath); syncErr != nil {
+			return "", "", false
+		}
+		return custom.LinkName, srcPath, true
 	}
 	return "", "", false
 }

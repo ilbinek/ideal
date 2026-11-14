@@ -737,9 +737,20 @@ func GetServerModsHandler(w http.ResponseWriter, r *http.Request) {
 	if mods == nil {
 		mods = []database.ServerMod{}
 	}
+	// Say why a custom mod is not loading, instead of leaving it to the log.
+	for i := range mods {
+		if mods[i].ModID == nil && mods[i].CustomPath != "" {
+			if _, err := server.ResolveCustomModPath(mods[i].CustomPath); err != nil {
+				mods[i].PathError = err.Error()
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, mods)
 }
 
+// PutServerModsHandler replaces a server's mod list. A custom mod path names a
+// folder on the host, so only a full admin may add or change one; a per-server
+// admin may keep, toggle, reorder and remove the paths already on the server.
 func PutServerModsHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
@@ -760,10 +771,28 @@ func PutServerModsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	existing, err := database.GetServerMods(id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to fetch server mods")
+		return
+	}
+	storedPaths := make(map[string]bool, len(existing))
+	for _, m := range existing {
+		if m.CustomPath != "" {
+			storedPaths[m.CustomPath] = true
+		}
+	}
+	p := auth.FromContext(r.Context())
+	isFullAdmin := p != nil && p.IsFullAdmin
+
 	var mods []database.ServerMod
 	for _, item := range body {
 		if item.ModID == nil && item.CustomPath == "" {
 			continue
+		}
+		if item.ModID != nil && item.CustomPath != "" {
+			writeError(w, http.StatusBadRequest, "a mod entry is either a Workshop mod or a custom path, not both")
+			return
 		}
 		enabled := true
 		if item.Enabled != nil {
@@ -777,11 +806,26 @@ func PutServerModsHandler(w http.ResponseWriter, r *http.Request) {
 				source = ""
 			}
 		}
-		if item.CustomPath != "" && enabled {
-			if err := server.ValidateCustomModPath(item.CustomPath); err != nil {
+		// A path already on this server is kept exactly as stored and is not
+		// checked here: it is checked wherever it is used, and one entry that no
+		// longer passes must not stop the rest of the list from being saved.
+		if item.CustomPath != "" && !storedPaths[item.CustomPath] {
+			if !isFullAdmin {
+				writeError(w, http.StatusForbidden, "only a full admin can add or change a custom mod path")
+				return
+			}
+			cleaned, err := server.ValidateNewCustomModPath(item.CustomPath)
+			if err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
+			if enabled {
+				if err := server.ValidateCustomModPath(cleaned); err != nil {
+					writeError(w, http.StatusBadRequest, err.Error())
+					return
+				}
+			}
+			item.CustomPath = cleaned
 		}
 		mods = append(mods, database.ServerMod{
 			ServerID:    id,

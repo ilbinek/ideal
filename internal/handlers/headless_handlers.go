@@ -172,13 +172,14 @@ func GetHeadlessLogHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "server not found")
 		return
 	}
-	if _, err := database.GetHeadlessClient(id, slot); err != nil {
+	hc, err := database.GetHeadlessClient(id, slot)
+	if err != nil {
 		writeError(w, http.StatusNotFound, "headless client not found")
 		return
 	}
 	offset, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
 	limit, _ := strconv.ParseInt(r.URL.Query().Get("limit"), 10, 64)
-	content, totalSize, contentOffset, nextOffset, err := server.ReadLog(srv.Slug, filename, offset, limit)
+	content, totalSize, contentOffset, nextOffset, err := server.ReadHeadlessLog(srv.Slug, slot, hc.ProfileName, filename, offset, limit)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return

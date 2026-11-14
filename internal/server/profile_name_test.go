@@ -39,16 +39,16 @@ func TestSafeProfileNameRejectsUnsafeNames(t *testing.T) {
 
 func TestSafeProfileNameKeepsExistingStyles(t *testing.T) {
 	tests := map[string]string{
-		"":                "Server",
-		"   ":             "Server",
-		"Server":          "Server",
-		"tbd_public":      "tbd_public",
-		"  padded  ":      "padded",
-		"[EU] Server #1":  "[EU] Server #1",
-		"Server (2)":      "Server (2)",
-		"Veřejný server":  "Veřejný server",
-		"a..b":            "a..b",
-		"home":            "home",
+		"":                       "Server",
+		"   ":                    "Server",
+		"Server":                 "Server",
+		"tbd_public":             "tbd_public",
+		"  padded  ":             "padded",
+		"[EU] Server #1":         "[EU] Server #1",
+		"Server (2)":             "Server (2)",
+		"Veřejný server":         "Veřejný server",
+		"a..b":                   "a..b",
+		"home":                   "home",
 		strings.Repeat("x", 100): strings.Repeat("x", 100),
 	}
 	for in, want := range tests {

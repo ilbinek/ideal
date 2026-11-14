@@ -73,6 +73,9 @@ type ServerMod struct {
 	Enabled     bool   `json:"enabled"`
 	Source      string `json:"source"`
 	SortOrder   int    `json:"sortOrder"`
+	// PathError says why a custom path is not being used. It is worked out when
+	// the list is read for the UI and is never stored.
+	PathError string `json:"pathError,omitempty"`
 }
 
 type ServerKey struct {

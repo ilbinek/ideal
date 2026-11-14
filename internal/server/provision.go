@@ -249,7 +249,12 @@ func provisionKeys(instanceDir string, serverID int) error {
 			// Keys come from the real mod folder. The lowercase localmods mirror
 			// can retain dangling symlinks after a mod update; those must not
 			// block provision/start.
-			modPaths = append(modPaths, sm.CustomPath)
+			custom, err := ResolveCustomModPath(sm.CustomPath)
+			if err != nil {
+				log.Printf("[PROVISION] skipping keys of custom mod %s: %v", sm.CustomPath, err)
+				continue
+			}
+			modPaths = append(modPaths, custom.RealPath)
 		}
 	}
 

@@ -20,9 +20,39 @@ func LocalModsDir(slug string) string {
 	return filepath.Join(DataRoot(), "servers", slug, "localmods")
 }
 
-// LocalModsMirrorPath returns the lowercase mirror path for a mod basename.
-func LocalModsMirrorPath(slug, modName string) string {
-	return filepath.Join(LocalModsDir(slug), strings.ToLower(filepath.Base(modName)))
+// LocalModsMirrorPath returns the lowercase mirror path for a mod folder name.
+// It fails unless the result is a folder of its own inside servers/<slug>/localmods:
+// a name such as ".." would otherwise aim the mirror at the instance folder itself.
+func LocalModsMirrorPath(slug, modName string) (string, error) {
+	name := strings.ToLower(filepath.Base(modName))
+	if name == "." || name == ".." || strings.ContainsAny(name, `/\:`) || !filepath.IsLocal(name) {
+		return "", fmt.Errorf("%q is not usable as a local mod folder name", modName)
+	}
+	dir := LocalModsDir(slug)
+	mirror := filepath.Join(dir, name)
+	if !PathStrictlyWithin(dir, mirror) {
+		return "", fmt.Errorf("local mod mirror for %q would leave %s", modName, dir)
+	}
+	return mirror, nil
+}
+
+// resolveExisting returns path with links resolved when it exists, else cleaned.
+func resolveExisting(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return filepath.Clean(path)
+}
+
+// mirrorOverlaps reports whether a mirror source and destination are the same
+// folder or one contains the other. Mirroring such a pair recurses into itself,
+// and the clean-up pass afterwards would delete files from the source.
+func mirrorOverlaps(src, destDir string) bool {
+	if PathWithin(src, destDir) || PathWithin(destDir, src) {
+		return true
+	}
+	realSrc, realDest := resolveExisting(src), resolveExisting(destDir)
+	return PathWithin(realSrc, realDest) || PathWithin(realDest, realSrc)
 }
 
 // HasAddonsDir reports whether path contains an addons directory (any case).
@@ -108,8 +138,15 @@ func SyncModMirror(src, destDir string) error {
 	if src == "" {
 		return fmt.Errorf("mod path is empty")
 	}
+	if mirrorOverlaps(src, destDir) {
+		return fmt.Errorf("refusing to mirror %s into %s: the folders overlap", src, destDir)
+	}
 	if err := os.MkdirAll(destDir, 0755); err != nil {
 		return err
+	}
+	// Checked again now that the destination exists and its links can be resolved.
+	if mirrorOverlaps(src, destDir) {
+		return fmt.Errorf("refusing to mirror %s into %s: the folders overlap", src, destDir)
 	}
 
 	wanted := make(map[string]struct{})

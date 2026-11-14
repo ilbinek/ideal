@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +50,19 @@ func isLogFile(name string) bool {
 	return strings.HasSuffix(lower, ".rpt") || strings.HasSuffix(lower, ".log")
 }
 
+// isPlainFile reports a file that is not a link. fi must come from Lstat, a
+// directory read or filepath.Walk, none of which follow links. The log
+// endpoints list, read and delete only such files, so a link planted in the
+// instance folder cannot be used to reach a file outside it.
+func isPlainFile(fi os.FileInfo) bool {
+	if fi == nil || fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
+	// Windows reports files kept in cloud storage as irregular; elsewhere
+	// anything irregular is a pipe, socket or device and is never a log.
+	return runtime.GOOS == "windows" || fi.Mode().IsRegular()
+}
+
 func collectLogFiles(dir string, recursive bool, seen map[string]struct{}, entries *[]LogEntry) error {
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -63,7 +77,7 @@ func collectLogFiles(dir string, recursive bool, seen map[string]struct{}, entri
 	}
 
 	add := func(path string, fi os.FileInfo) {
-		if !isLogFile(fi.Name()) {
+		if !isPlainFile(fi) || !isLogFile(fi.Name()) {
 			return
 		}
 		if _, ok := seen[path]; ok {
@@ -123,7 +137,7 @@ func findLogPath(slug, filename string) (string, error) {
 		filepath.Join(instanceDir, filename),
 	}
 	for _, p := range candidates {
-		if _, err := os.Stat(p); err == nil {
+		if fi, err := os.Lstat(p); err == nil && isPlainFile(fi) {
 			return p, nil
 		}
 	}
@@ -137,7 +151,7 @@ func findLogPath(slug, filename string) (string, error) {
 			}
 			return nil
 		}
-		if info != nil && !info.IsDir() && info.Name() == filename {
+		if isPlainFile(info) && info.Name() == filename {
 			found = path
 			return filepath.SkipAll
 		}
@@ -149,9 +163,15 @@ func findLogPath(slug, filename string) (string, error) {
 	return "", fmt.Errorf("log file not found")
 }
 
+// validateLogFilename accepts a bare .rpt or .log file name. The extension rule
+// matters: these endpoints search the instance folder, which also holds
+// server.cfg and the BattlEye RCON config.
 func validateLogFilename(filename string) error {
 	if filename == "" || strings.Contains(filename, "..") || strings.Contains(filename, "/") || strings.Contains(filename, "\\") {
 		return fmt.Errorf("invalid filename")
+	}
+	if !isLogFile(filename) {
+		return fmt.Errorf("invalid filename: not a .rpt or .log file")
 	}
 	return nil
 }
@@ -248,7 +268,11 @@ func ReadLog(slug, filename string, offset, limit int64) (content string, totalS
 	if err != nil {
 		return "", 0, 0, 0, err
 	}
+	return readLogFile(logPath, offset, limit)
+}
 
+// readLogFile reads a window of the log at logPath; see ReadLog for the values.
+func readLogFile(logPath string, offset, limit int64) (content string, totalSize, contentOffset, nextOffset int64, err error) {
 	f, err := openLogFile(logPath)
 	if err != nil {
 		return "", 0, 0, 0, err
@@ -301,7 +325,7 @@ func ReadLog(slug, filename string, offset, limit int64) (content string, totalS
 // ResolveRPTPath returns the best RPT file path for tailing.
 func ResolveRPTPath(slug, preferred string) string {
 	if preferred != "" {
-		if _, err := os.Stat(preferred); err == nil {
+		if fi, err := os.Lstat(preferred); err == nil && isPlainFile(fi) {
 			return preferred
 		}
 	}

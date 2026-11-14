@@ -776,10 +776,28 @@ func OpenHeadlessLogForDownload(slug string, slot int, profileName, filename str
 	return f, filepath.Base(path), nil
 }
 
+// ReadHeadlessLog reads a window of a log that belongs to the given HC slot;
+// see ReadLog for the returned values.
+func ReadHeadlessLog(slug string, slot int, profileName, filename string, offset, limit int64) (content string, totalSize, contentOffset, nextOffset int64, err error) {
+	if err := validateLogFilename(filename); err != nil {
+		return "", 0, 0, 0, err
+	}
+	logs, err := ListHeadlessLogs(slug, slot, profileName)
+	if err != nil {
+		return "", 0, 0, 0, err
+	}
+	for _, e := range logs {
+		if e.Name == filename {
+			return readLogFile(e.Path, offset, limit)
+		}
+	}
+	return "", 0, 0, 0, fmt.Errorf("log file not found")
+}
+
 // ResolveHeadlessRPTPath returns the best RPT for an HC profile.
 func ResolveHeadlessRPTPath(slug, profileName, preferred string) string {
 	if preferred != "" {
-		if _, err := os.Stat(preferred); err == nil {
+		if fi, err := os.Lstat(preferred); err == nil && isPlainFile(fi) {
 			return preferred
 		}
 	}

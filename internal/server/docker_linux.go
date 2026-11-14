@@ -580,14 +580,16 @@ func CollectDockerExtraMounts(serverID int) []string {
 	dataRoot := filepath.Clean(utils.DataRoot())
 	var mounts []string
 	for _, sm := range mods {
-		if !sm.Enabled || sm.Optional || sm.CustomPath == "" {
+		if !sm.Enabled || sm.Optional || sm.ModID != nil || sm.CustomPath == "" {
 			continue
 		}
-		abs, err := filepath.Abs(sm.CustomPath)
+		// Only a path that passes the custom mod checks is mounted, and it is the
+		// resolved folder that the mirror's links point into.
+		custom, err := ResolveCustomModPath(sm.CustomPath)
 		if err != nil {
 			continue
 		}
-		abs = filepath.Clean(abs)
+		abs := filepath.Clean(custom.RealPath)
 		if strings.HasPrefix(abs, dataRoot+string(os.PathSeparator)) || abs == dataRoot {
 			continue
 		}
