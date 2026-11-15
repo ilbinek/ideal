@@ -318,10 +318,21 @@ The bell in the header opens **Problems**: what went wrong and has not been deal
 **Re-importing a preset.** When the preset changed in the launcher, export it again and use **Re-import** on the modset's row (or **Import preset**: a preset whose name matches a modset is offered as an update of that modset). The preview lists the mods that come in and the mods that go out; **Update modset** makes the modset match the preset. A mod that leaves a modset stays in the catalogue with its files, and servers that use it keep it. The modset keeps its own name, whatever the preset is called. Local mods in a preset are skipped, and counted in the preview: only Workshop mods can be imported.
 
 **Mods page:**
-- Download individual mods or enqueue missing/outdated ones
+- Download individual mods or enqueue missing/outdated ones (see **Download queue** below)
 - Check for updates (needs Steam API key)
 - **Add mods**: paste Workshop IDs or Workshop links, one or up to 500, in any mix, separated by new lines, blanks or commas. Ideal looks them all up on Steam together (needs the Steam API key), adds them, optionally to a modset, and by default queues them for download. Items that do not exist, or that belong to another game, are left out and listed with the reason; mods the catalogue already has are not looked up again.
 - Delete mods to free disk space. A mod that a running server was started with, or that is being downloaded, is not deleted; the message says which server to stop. The same goes for a branch a running server was started from. When a mod's or branch's files cannot be removed, it stays listed so the delete can be repeated
+
+**Download queue.** Everything that is queued shows in a panel on the Mods page: what is running, waiting, due another try, and failed.
+
+- **Cancel** one mod (the ✕ on its row or in the panel) or **Cancel all**. A running download is stopped, an external tool is killed with everything it started, and the half-written files are removed.
+- **A failed download is tried again by itself**, after 30 seconds, 2 minutes and 10 minutes. **Retry now** skips the wait. After the fourth failure the mod is shown as failed, with the reason, until you **Retry** or dismiss it, and only then does it go to the problems inbox and Discord. A mod that Steam does not know, or that is not a single mod (a collection), fails at once: trying again would change nothing.
+- **One bad mod no longer stops the others.** Each mod is looked up and downloaded on its own.
+- **When Steam itself is the problem** (no login, Steam not reachable, the external download tool cannot be started) the queue is paused as a whole instead of failing every mod in it. There is one message in the inbox. The queue tries again by itself after 1, 5 and then every 15 minutes, and at once after a Steam login or when you queue or retry something.
+- **The queue survives a restart of Ideal.** Mods that were waiting or half downloaded are queued again, and failed ones are still listed with their reason.
+- With the built-in downloader, as many mods download side by side as **Max concurrent downloads** in Settings says; the external tools download one at a time.
+
+An interactive Steam login (Steam Guard code, QR code) that nobody finishes is given up after 10 minutes, so that it cannot hold downloads and branch installs for ever.
 
 Downloaded mods live under `./mods/<workshopId>/`. An `./addons/` tree of lowercased symlinks is maintained for server provisioning.
 
