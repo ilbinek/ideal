@@ -76,6 +76,10 @@ tasks:
       - mkdist
     vars:
       RELEASE_NAME: '{{.BINARY}}-{{OS}}-{{ARCH}}{{if eq OS "windows"}}.exe{{end}}'
+      # The tag on the checked-out commit, or "dev" when it has none. Only a
+      # tagged build checks GitHub for newer releases.
+      VERSION:
+        sh: git describe --tags --exact-match --match "v*" 2>/dev/null || echo dev
     sources:
       - "**/*.go"
       - go.mod
@@ -84,7 +88,7 @@ tasks:
     generates:
       - "{{.DIST_DIR}}/{{.RELEASE_NAME}}"
     cmds:
-      - go build -ldflags "-s -w" -o {{.DIST_DIR}}/{{.RELEASE_NAME}} .
+      - go build -ldflags "-s -w -X arma3modmanager/internal/version.Version={{.VERSION}}" -o {{.DIST_DIR}}/{{.RELEASE_NAME}} .
 
   run:
     desc: Build if sources changed, then run the Ideal binary from the project root
