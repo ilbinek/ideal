@@ -277,7 +277,7 @@ Each server's **Automation** tab has three independent settings. Server admins c
 
 **Stopping a server on purpose keeps it off**, including across Ideal restarts, until someone starts it again. The same goes for a server Ideal gave up on.
 
-Automatic starts use the newest downloaded mods and branch files, just like a manual restart, and the server's **History** notes when that changed anything. History also records starts, stops, exits and skipped restarts. Unexpected exits, giving up and failed starts also land on the [Problems](#problems) page, and in Discord if a webhook is set.
+Automatic starts use the newest downloaded mods and branch files, just like a manual restart, and the server's **History** notes when that changed anything. History also records starts, stops, exits and skipped restarts, and what people did with the running server (messages, kicks, bans, mission changes). It keeps the last 500 entries about the server itself and, apart from those, the last 1000 about such activity, so that a busy day of messages cannot push the last crash out of it. Unexpected exits, giving up and failed starts also land on the [Problems](#problems) page, and in Discord if a webhook is set.
 
 **When a server exits unexpectedly**, its History entry and its problem carry **Crash details**: how the process ended (the exit code, or on Linux the signal that killed it, put into words where Ideal knows the meaning), how long it had been up, the names of crash dump files (`.mdmp`, `.bidmp`, `core`) written during that run, and the last 40 lines of its log. The Discord notice has the reason and as many of the last lines as fit. For a server that Ideal picked back up after its own restart, the exit code is not known, because only the program that started a process can read it.
 
@@ -296,18 +296,22 @@ Ideal only restarts a server whose process has exited. A frozen server, one whos
 
 Ideal loads a small add-on of its own into the servers it starts. It is a server mod (`-serverMod`), so players neither get it nor need it, and headless clients do not load it. Through it Ideal learns what the process alone cannot tell:
 
-- **who is connected**: the player count on the server list and the server's page, and on the Overview tab the names and Steam IDs. Headless clients are counted apart;
+- **who is connected**: the player count on the server list and the server's page, and on the **Players** tab the names, Steam IDs and how long each has been on. Headless clients are counted apart;
 - **the mission**, how long it has been running, the server's frame rate and its number of units;
 - **whether the game loop is alive.** A server in a mission sends a sign of life every second. When none has come for 5 minutes (**Settings → Problem checks**, 1 to 60 minutes) the server is marked **frozen**, its History says so, and a problem is raised, which closes by itself when the server ticks again. Ideal does not restart a frozen server: a long mission load or a save can look the same for a while. A server without a mission has no game loop to watch and is never called frozen.
 
-**Talking to a running server.** While a mission is running, the add-on card on the Overview tab also lets a server admin:
+**Talking to a running server.** While a mission is running, a server admin can:
 
-- **send a message** to the chat of everyone in the mission (one line, up to 300 characters);
-- **kick or ban** a connected player. A ban is the game's own: the Steam ID goes into `ban.txt` in the server's folder, for that server only. Ideal keeps no ban list of its own and has no button to lift a ban; take the ID out of that file and restart the server;
-- **lock and unlock** the server. The game does not report whether it is locked, so neither does Ideal;
-- **restart the mission**, go back to the role or mission selection, or **load another mission** from the server's `mpmissions` folder. A mission whose file name has a space in it cannot be loaded this way.
+- **send a message** to the chat of everyone in the mission (one line, up to 300 characters), from the add-on card on the Overview tab;
+- **kick or ban** a connected player, on the Players tab. A ban is the game's own: the Steam ID goes into `ban.txt` in the server's folder, for that server only. Ideal keeps no ban list of its own and has no button to lift a ban; take the ID out of that file and restart the server;
+- **lock and unlock** the server, on the add-on card. The game does not report whether it is locked, so neither does Ideal;
+- **restart the mission**, go back to the role or mission selection, or **load another mission** from the server's `mpmissions` folder, on the add-on card. A mission whose file name has a space in it cannot be loaded this way.
 
 Every one of these is recorded in the server's History with who did it. They are the game's server commands (`#kick`, `#exec ban`, `#lock`, `#restart`, `#mission`…), given with the server's `serverCommandPassword`. The add-on fetches what Ideal asks from inside the running mission, once a second, so none of this is available between missions or on a frozen server. If the server answers that it did not accept a command, its `serverCommandPassword` was changed in `server.cfg` after it started: restart it.
+
+**The player log.** Each server's Players tab also has a log of who was on that server and when: name, Steam ID, when they joined, how long they stayed, the mission that ran when they joined, and how the stay ended (left, kicked, banned, the server stopped). It can be searched by a part of a name or the start of a Steam ID. *Not seen leaving* means Ideal was not running, or the add-on was not connected, when they went; the time is then when Ideal noticed. The log is written from what the add-on reports, so it starts with the add-on and has gaps where it was switched off.
+
+The log holds names and Steam IDs of people. A server's admins see that server's log and nobody else does; Ideal sends it nowhere. An entry is deleted 90 days after the player left, or after the number of days a full admin sets under **Settings → Problem checks** (1 to 3650).
 
 It works by itself: the add-on is part of Ideal's binary, is written to `servers/<slug>/ideal_agent/` at each start and added to the end of the server mods. Nothing is installed into the game or the branch. The Overview tab shows its state and has the switch to leave it out for one server; the switch takes effect at the next start. It needs a 64-bit server binary, and a build of Ideal that carries the add-on's library (the releases for Linux and Windows on amd64 do).
 
