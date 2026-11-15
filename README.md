@@ -249,6 +249,13 @@ Default ports per server: game `2302`, Steam query `2303` (Steam defaults to gam
 
 **Mods tab.** *Add mods* opens a picker over the mod catalog with a search box: tick as many as you need and choose how they are loaded. The list is the load order, top first; drag a row by its handle or use the arrows to move it. Nothing changes on the server until **Save & provision**.
 
+**Restart needed.** A running server keeps the mod and game files it was started with, so an update does not reach it until it restarts. Ideal marks such a server **restart needed**, on the server list and on its page, and says what changed since it started: the game files, mods updated, mods added to or removed from its list. From the notice you can **Restart now**, or **Restart later**:
+
+- **In a while, with a warning** (5 to 60 minutes): the players are told in chat at once, and again at the warning times set on the Automation tab, then the server restarts. This works with automation paused, because you asked for it. The warnings need RCON; without it the server restarts unannounced.
+- **When the server is empty**: the server restarts once nobody has been connected for a minute. Ideal has to know the player count for this, which it only does through the server add-on.
+
+The notice shows a planned restart with a **Call off** button; players who were warned are told that it is off. Stopping, starting or restarting the server by hand replaces a planned restart. A planned restart whose time passed while Ideal was not running is dropped, not caught up. The **Later** button next to Restart offers the same at any time, not only when a restart is needed. Changes to `server.cfg`, launch parameters and Creator DLC updates are not tracked by the notice.
+
 **Following the modset.** A server takes its modset's mods when the modset is chosen and keeps its own list from then on, so re-importing a preset or adding a mod to the modset does not change a server by itself. The Mods tab says when the two differ, and **Sync from modset** shows the difference before anything is changed: mods to add, mods to remove because they left the modset, and, unticked, mods someone added to this server by hand. Untick what the server should not take over. Mods that stay keep their place in the load order, their load mode and their on/off switch; new mods go to the end. A running server loads the new list at its next start.
 
 **Duplicate** (server header, full admins) makes an independent copy under a new name — e.g. to test new addons without touching the live setup. It copies all settings (automation toggles start switched off, though the schedule is kept, so a copy doesn't start or restart itself), the mod list (incl. server-only / optional flags), custom keys, server admins, headless clients, `server.cfg`/`basic.cfg`, profiles and missions. Ports are shifted by the next free multiple of 100 (e.g. `2302` → `2402`, BattlEye `RConPort` likewise) and the copy's `server.cfg` hostname is set to the new name. Logs, crash dumps, caches and generated folders (`mods/`, `keys/`, …) are not copied; they are rebuilt on provision.
@@ -422,6 +429,10 @@ task web:dev
 ```
 
 Open `http://localhost:5173` (Vite). The API listens on `127.0.0.1:8080`.
+
+### A stand-in for the game server
+
+`cmd/fakearma` builds a small program that takes the dedicated server's arguments, holds the game port and writes an RPT file, so that starting, stopping, restarting and crashing a server can be tried on a machine without Arma 3. Copy it into a branch's folder under the server binary's name (`arma3server_x64.exe` or `arma3server_x64`) and Ideal starts it like the real thing. A file `fakearma.ctl` in its profiles folder steers it: `exit 3`, `crash`, `log some text`. It is not part of a release.
 
 ### Production-like local run
 
