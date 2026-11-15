@@ -430,6 +430,19 @@ task web:dev
 
 Open `http://localhost:5173` (Vite). The API listens on `127.0.0.1:8080`.
 
+### The server add-on's library
+
+The add-on Ideal loads into its servers has a native half: a C shared library written in Go (`agent/ext`, with all its logic in `internal/agentext`), which the game loads into its own process. It is built separately, before Ideal, and embedded into Ideal's binary from `internal/agentaddon/dist/<os>/`:
+
+```bash
+task agent:ext     # builds it for this machine; `task build` does this first
+task agent:test    # includes agent/harness, which loads the built library into a C program the way the game does
+```
+
+Both need a C compiler, as the SQLite driver already does. A build of Ideal made without the library works, but has no add-on to give its servers and says so. The add-on's scripts (`agent/sqf/addon`) need no build step: Ideal packs them into a PBO itself when it provisions a server.
+
+`build:all` cross-compiles Ideal without the add-on for the systems it is not run on; release binaries come from the CI workflow, which builds the library for Linux and Windows first.
+
 ### A stand-in for the game server
 
 `cmd/fakearma` builds a small program that takes the dedicated server's arguments, holds the game port and writes an RPT file, so that starting, stopping, restarting and crashing a server can be tried on a machine without Arma 3. Copy it into a branch's folder under the server binary's name (`arma3server_x64.exe` or `arma3server_x64`) and Ideal starts it like the real thing. A file `fakearma.ctl` in its profiles folder steers it: `exit 3`, `crash`, `log some text`. It is not part of a release.
