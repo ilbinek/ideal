@@ -20,7 +20,7 @@ The frontend was built quickly for functionality over polish. Contributions that
 - **Problems** — one inbox for what went wrong (failed downloads and installs, servers that would not start or exited, an expired Steam login, low disk space), also sent to Discord
 - **Docker isolation (Linux)** — optional global setting to run each server in a local Docker container with host networking and Docker-enforced CPU/RAM limits
 - **Mods** — download from Steam Workshop (built-in gosteam, DepotDownloader, or SteamCMD), update checks, download queue
-- **Modsets** — import Arma 3 Launcher HTML presets
+- **Modsets** — import Arma 3 Launcher HTML presets, and re-import them with a preview of what changed
 - **A3Sync** — generate a symlink-based repository from downloaded mods
 
 ---
@@ -311,12 +311,14 @@ The bell in the header opens **Problems**: what went wrong and has not been deal
 
 ### 3. Mods and modsets
 
-**Modsets:** export an HTML preset from the Arma 3 Launcher → **Modsets** → upload. Mods are added to the database.
+**Modsets:** export an HTML preset from the Arma 3 Launcher → **Modsets** → **Import preset**. Before anything is saved, Ideal shows what the import does: the modset it creates and its mods, with a tick box to download the ones not downloaded yet.
+
+**Re-importing a preset.** When the preset changed in the launcher, export it again and use **Re-import** on the modset's row (or **Import preset**: a preset whose name matches a modset is offered as an update of that modset). The preview lists the mods that come in and the mods that go out; **Update modset** makes the modset match the preset. A mod that leaves a modset stays in the catalogue with its files, and servers that use it keep it. The modset keeps its own name, whatever the preset is called. Local mods in a preset are skipped, and counted in the preview: only Workshop mods can be imported.
 
 **Mods page:**
 - Download individual mods or enqueue missing/outdated ones
 - Check for updates (needs Steam API key)
-- Add a mod by Workshop ID
+- **Add mods**: paste Workshop IDs or Workshop links, one or up to 500, in any mix, separated by new lines, blanks or commas. Ideal looks them all up on Steam together (needs the Steam API key), adds them, optionally to a modset, and by default queues them for download. Items that do not exist, or that belong to another game, are left out and listed with the reason; mods the catalogue already has are not looked up again.
 - Delete mods to free disk space
 
 Downloaded mods live under `./mods/<workshopId>/`. An `./addons/` tree of lowercased symlinks is maintained for server provisioning.
