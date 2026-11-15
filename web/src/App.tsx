@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import {
-  BrowserRouter,
+  createBrowserRouter,
+  createRoutesFromElements,
   Navigate,
   Route,
-  Routes,
+  RouterProvider,
   useNavigate,
 } from "react-router-dom";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -27,6 +28,7 @@ import { Branches } from "@/pages/Branches";
 import { StartupCommand } from "@/pages/StartupCommand";
 import { UsersPage } from "@/pages/Users";
 import { permissionsOf } from "@/hooks/useSession";
+import { UnsavedChangesProvider } from "@/hooks/useUnsavedChanges";
 import type { SessionPermissions } from "@/lib/types";
 
 const queryClient = new QueryClient({
@@ -73,115 +75,123 @@ function RequirePerm({
   return <>{children}</>;
 }
 
+// A data router, rather than <BrowserRouter>, because holding a navigation back
+// while a form has unsaved edits (useBlocker) needs one.
+const router = createBrowserRouter(
+  createRoutesFromElements(
+    <>
+      <Route path="/login" element={<Login />} />
+      <Route
+        element={
+          <RequireAuth>
+            <UnsavedChangesProvider>
+              <Layout />
+            </UnsavedChangesProvider>
+          </RequireAuth>
+        }
+      >
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/problems" element={<Problems />} />
+        <Route
+          path="/modsets"
+          element={
+            <RequirePerm allow={(p) => p.canManageMods}>
+              <Modsets />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="/mods"
+          element={
+            <RequirePerm allow={(p) => p.canManageMods}>
+              <Mods />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="/mods/:id"
+          element={
+            <RequirePerm allow={(p) => p.canManageMods}>
+              <ModDetail />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="/servers"
+          element={
+            <RequirePerm allow={(p) => p.canAccessServers}>
+              <Servers />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="/servers/new"
+          element={
+            <RequirePerm allow={(p) => p.isFullAdmin}>
+              <ServerCreate />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="/servers/:id"
+          element={
+            <RequirePerm allow={(p) => p.canAccessServers}>
+              <ServerDetail />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="/branches"
+          element={
+            <RequirePerm allow={(p) => p.canManageBranches}>
+              <Branches />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <RequirePerm allow={(p) => p.isFullAdmin}>
+              <SettingsPage />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="/system/log"
+          element={
+            <RequirePerm allow={(p) => p.isFullAdmin}>
+              <SystemLog />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="/users"
+          element={
+            <RequirePerm allow={(p) => p.isFullAdmin}>
+              <UsersPage />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="/startup-command"
+          element={
+            <RequirePerm allow={(p) => p.canManageMods}>
+              <StartupCommand />
+            </RequirePerm>
+          }
+        />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </>,
+  ),
+);
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <ConfirmProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<Login />} />
-            <Route
-              element={
-                <RequireAuth>
-                  <Layout />
-                </RequireAuth>
-              }
-            >
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/problems" element={<Problems />} />
-              <Route
-                path="/modsets"
-                element={
-                  <RequirePerm allow={(p) => p.canManageMods}>
-                    <Modsets />
-                  </RequirePerm>
-                }
-              />
-              <Route
-                path="/mods"
-                element={
-                  <RequirePerm allow={(p) => p.canManageMods}>
-                    <Mods />
-                  </RequirePerm>
-                }
-              />
-              <Route
-                path="/mods/:id"
-                element={
-                  <RequirePerm allow={(p) => p.canManageMods}>
-                    <ModDetail />
-                  </RequirePerm>
-                }
-              />
-              <Route
-                path="/servers"
-                element={
-                  <RequirePerm allow={(p) => p.canAccessServers}>
-                    <Servers />
-                  </RequirePerm>
-                }
-              />
-              <Route
-                path="/servers/new"
-                element={
-                  <RequirePerm allow={(p) => p.isFullAdmin}>
-                    <ServerCreate />
-                  </RequirePerm>
-                }
-              />
-              <Route
-                path="/servers/:id"
-                element={
-                  <RequirePerm allow={(p) => p.canAccessServers}>
-                    <ServerDetail />
-                  </RequirePerm>
-                }
-              />
-              <Route
-                path="/branches"
-                element={
-                  <RequirePerm allow={(p) => p.canManageBranches}>
-                    <Branches />
-                  </RequirePerm>
-                }
-              />
-              <Route
-                path="/settings"
-                element={
-                  <RequirePerm allow={(p) => p.isFullAdmin}>
-                    <SettingsPage />
-                  </RequirePerm>
-                }
-              />
-              <Route
-                path="/system/log"
-                element={
-                  <RequirePerm allow={(p) => p.isFullAdmin}>
-                    <SystemLog />
-                  </RequirePerm>
-                }
-              />
-              <Route
-                path="/users"
-                element={
-                  <RequirePerm allow={(p) => p.isFullAdmin}>
-                    <UsersPage />
-                  </RequirePerm>
-                }
-              />
-              <Route
-                path="/startup-command"
-                element={
-                  <RequirePerm allow={(p) => p.canManageMods}>
-                    <StartupCommand />
-                  </RequirePerm>
-                }
-              />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
+          <RouterProvider router={router} />
         </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>

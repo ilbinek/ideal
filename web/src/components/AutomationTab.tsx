@@ -14,6 +14,8 @@ import {
 } from "@/lib/schedule";
 import type { ServerEvent } from "@/lib/types";
 import { ExitSummaryDetails } from "@/components/ExitSummaryDetails";
+import { QueryError } from "@/components/QueryError";
+import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -75,12 +77,14 @@ function EventHistory({ serverId }: { serverId: number }) {
     refetchInterval: 15000,
   });
 
+  const toast = useToast();
   const loadMore = useMutation({
     mutationFn: (before: number) => api.getServerEvents(serverId, pageSize, before),
     onSuccess: (page) => {
       setOlder((prev) => [...prev, ...page]);
       if (page.length < pageSize) setExhausted(true);
     },
+    onError: (e) => toast.error("Could not load older entries", errorMessage(e)),
   });
 
   const events = [...(latest.data ?? []), ...older];
@@ -97,6 +101,13 @@ function EventHistory({ serverId }: { serverId: number }) {
       <CardContent className="flex flex-col gap-2">
         {latest.isLoading ? (
           <Loader2 className="size-4 animate-spin" />
+        ) : latest.isError ? (
+          <QueryError
+            what="the history"
+            error={latest.error}
+            onRetry={() => latest.refetch()}
+            retrying={latest.isFetching}
+          />
         ) : events.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing has happened yet.</p>
         ) : (
@@ -260,10 +271,11 @@ function RConCard({ serverId }: { serverId: number }) {
 export function AutomationTab({ serverId }: { serverId: number }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const { data } = useQuery({
+  const automation = useQuery({
     queryKey: ["servers", serverId, "automation"],
     queryFn: () => api.getServerAutomation(serverId),
   });
+  const { data } = automation;
 
   const [autostart, setAutostart] = useState(false);
   const [restartOnCrash, setRestartOnCrash] = useState(false);
@@ -290,9 +302,27 @@ export function AutomationTab({ serverId }: { serverId: number }) {
       setWarnText(data.warnMinutes.join(", "));
       const offset = currentUtcOffset();
       setSlots(data.restartSlots.map((s) => slotToLocal(s, offset)));
+      setSeededFrom(savedSettings);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedSettings]);
+
+  // What the form holds once it has taken the saved settings, to tell edits from it.
+  const [seededFrom, setSeededFrom] = useState<string | null>(null);
+  const asSaved = data
+    ? JSON.stringify([
+        data.autostart,
+        data.restartOnCrash,
+        data.scheduleEnabled,
+        data.warnMinutes.join(", "),
+        data.restartSlots.map((s) => slotToLocal(s, currentUtcOffset())),
+      ])
+    : null;
+  const dirty =
+    asSaved !== null &&
+    seededFrom === savedSettings &&
+    JSON.stringify([autostart, restartOnCrash, scheduleEnabled, warnText, slots]) !== asSaved;
+  useUnsavedChanges("the automation settings", dirty);
 
   const save = useMutation({
     mutationFn: () => {
@@ -316,6 +346,16 @@ export function AutomationTab({ serverId }: { serverId: number }) {
     onError: (e) => toast.error("Failed to save", errorMessage(e)),
   });
 
+  if (automation.isError) {
+    return (
+      <QueryError
+        what="the automation settings"
+        error={automation.error}
+        onRetry={() => automation.refetch()}
+        retrying={automation.isFetching}
+      />
+    );
+  }
   if (!data) {
     return (
       <div className="flex justify-center py-12">
@@ -442,11 +482,14 @@ export function AutomationTab({ serverId }: { serverId: number }) {
         </CardContent>
       </Card>
 
-      <div>
-        <Button type="button" disabled={save.isPending} onClick={() => save.mutate()}>
+      <div className="flex items-center gap-3">
+        <Button type="button" disabled={save.isPending || !dirty} onClick={() => save.mutate()}>
           {save.isPending && <Loader2 className="size-4 animate-spin" />}
           Save automation
         </Button>
+        <span className="text-xs text-muted-foreground">
+          {save.isPending ? "Saving…" : dirty ? "Unsaved changes" : "No unsaved changes"}
+        </span>
       </div>
 
       <RConCard serverId={serverId} />

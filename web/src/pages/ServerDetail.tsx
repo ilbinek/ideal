@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Copy, Loader2, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
@@ -177,9 +177,30 @@ function AutomationBadges({
   );
 }
 
+const TABS: { id: Tab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "mods", label: "Mods" },
+  { id: "keys", label: "Keys" },
+  { id: "config", label: "Config" },
+  { id: "logs", label: "Logs" },
+  { id: "headless", label: "Headless Clients" },
+  { id: "missions", label: "Missions" },
+  { id: "automation", label: "Automation" },
+];
+
+function parseTab(value: string | null): Tab {
+  return TABS.find((t) => t.id === value)?.id ?? "overview";
+}
+
 export function ServerDetail() {
   const { id } = useParams<{ id: string }>();
   const serverId = parseInt(id ?? "0", 10);
+  // Keyed by the server, so going from one server's page to another's starts
+  // with fresh forms instead of carrying the first server's values over.
+  return <ServerPage key={serverId} serverId={serverId} />;
+}
+
+function ServerPage({ serverId }: { serverId: number }) {
   const queryClient = useQueryClient();
   const { statusFor } = useServers();
   const { data: session } = useSession();
@@ -187,7 +208,10 @@ export function ServerDetail() {
   const navigate = useNavigate();
   const toast = useToast();
   const confirm = useConfirm();
-  const [tab, setTab] = useState<Tab>("overview");
+  // The open tab is part of the address, so a reload or a shared link lands on it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = parseTab(searchParams.get("tab"));
+  const setTab = (next: Tab) => setSearchParams(next === "overview" ? {} : { tab: next });
   const [duplicateOpen, setDuplicateOpen] = useState(false);
 
   const server = useQuery({
@@ -291,16 +315,6 @@ export function ServerDetail() {
     },
   });
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "overview", label: "Overview" },
-    { id: "mods", label: "Mods" },
-    { id: "keys", label: "Keys" },
-    { id: "config", label: "Config" },
-    { id: "logs", label: "Logs" },
-    { id: "headless", label: "Headless Clients" },
-    { id: "missions", label: "Missions" },
-    { id: "automation", label: "Automation" },
-  ];
 
   if (server.isLoading) {
     return (
@@ -438,10 +452,7 @@ export function ServerDetail() {
           server={srv}
           open={duplicateOpen}
           onOpenChange={setDuplicateOpen}
-          onDuplicated={(newId) => {
-            setTab("overview");
-            navigate(`/servers/${newId}`);
-          }}
+          onDuplicated={(newId) => navigate(`/servers/${newId}`)}
         />
       )}
 
@@ -452,10 +463,11 @@ export function ServerDetail() {
       )}
 
       <div className="flex flex-wrap gap-1 border-b border-border">
-        {tabs.map((t) => (
+        {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
+            aria-current={tab === t.id ? "page" : undefined}
             onClick={() => setTab(t.id)}
             className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
               tab === t.id

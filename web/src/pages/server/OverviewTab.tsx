@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Loader2, RefreshCw } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { copyText } from "@/lib/utils";
+import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
+import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,6 +53,7 @@ export function OverviewTab({
   isFullAdmin: boolean;
 }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const branches = useQuery({ queryKey: ["branches"], queryFn: () => api.getBranches() });
   const modsets = useQuery({ queryKey: ["modsets"], queryFn: () => api.getModsets() });
   const servers = useQuery({ queryKey: ["servers"], queryFn: () => api.getServers() });
@@ -98,13 +101,18 @@ export function OverviewTab({
     setServerBinary(srv.serverBinary ?? "");
   }, [srv.serverBinary]);
 
+  // These two follow the saved values, not the arrays that hold them: every
+  // refresh of the server brings new arrays, and resetting on each of those
+  // would throw away a choice that is being made.
+  const savedCdlcs = (srv.enabledCdlcs ?? []).join(",");
   useEffect(() => {
-    setEnabledCdlcs(srv.enabledCdlcs ?? []);
-  }, [srv.enabledCdlcs]);
+    setEnabledCdlcs(savedCdlcs ? savedCdlcs.split(",") : []);
+  }, [savedCdlcs]);
 
+  const savedAffinity = (srv.cpuAffinity ?? []).join(",");
   useEffect(() => {
-    setCpuAffinity(srv.cpuAffinity ?? []);
-  }, [srv.cpuAffinity]);
+    setCpuAffinity(savedAffinity ? savedAffinity.split(",").map(Number) : []);
+  }, [savedAffinity]);
 
   useEffect(() => {
     setMemoryLimitMB(srv.memoryLimitMB && srv.memoryLimitMB > 0 ? String(srv.memoryLimitMB) : "");
@@ -141,6 +149,23 @@ export function OverviewTab({
     );
   };
 
+  const savedMemory = srv.memoryLimitMB && srv.memoryLimitMB > 0 ? String(srv.memoryLimitMB) : "";
+  const dirty =
+    name !== srv.name ||
+    branchId !== String(srv.branchId) ||
+    modsetId !== (srv.modsetId ? String(srv.modsetId) : "none") ||
+    gamePort !== String(srv.gamePort) ||
+    steamPort !== String(srv.steamPort) ||
+    profileName !== srv.profileName ||
+    serverBinary !== (srv.serverBinary ?? "") ||
+    extra !== srv.extraLaunchParams ||
+    [...enabledCdlcs].sort().join(",") !== [...(srv.enabledCdlcs ?? [])].sort().join(",") ||
+    (isFullAdmin &&
+      ([...cpuAffinity].sort((a, b) => a - b).join(",") !==
+        [...(srv.cpuAffinity ?? [])].sort((a, b) => a - b).join(",") ||
+        memoryLimitMB.trim() !== savedMemory));
+  useUnsavedChanges("the server settings", dirty);
+
   const save = useMutation({
     mutationFn: () => {
       let mem = 0;
@@ -168,6 +193,7 @@ export function OverviewTab({
     },
     onSuccess: () => {
       setSaveError("");
+      toast.success("Server settings saved");
       queryClient.invalidateQueries({ queryKey: ["servers", serverId] });
       queryClient.invalidateQueries({ queryKey: ["servers"] });
       queryClient.invalidateQueries({ queryKey: ["serverMods", serverId] });
@@ -176,16 +202,22 @@ export function OverviewTab({
       queryClient.invalidateQueries({ queryKey: ["headless", serverId] });
     },
     onError: (err) => {
-      setSaveError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to save");
+      const message =
+        err instanceof ApiError || err instanceof Error ? err.message : "Failed to save";
+      setSaveError(message);
+      toast.error("The server settings were not saved", message);
     },
   });
 
   const provision = useMutation({
     mutationFn: () => api.provisionServer(serverId),
     onSuccess: () => {
+      toast.success("Server folder provisioned", "Mods, keys and links have been rebuilt.");
       queryClient.invalidateQueries({ queryKey: ["serverKeys", serverId] });
       queryClient.invalidateQueries({ queryKey: ["launch", serverId] });
     },
+    onError: (err) =>
+      toast.error("Provisioning failed", err instanceof Error ? err.message : undefined),
   });
 
   const binaryOptions = binaries.data?.binaries ?? [];
@@ -453,8 +485,9 @@ export function OverviewTab({
               {saveError}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending || !dirty}>
+              {save.isPending && <Loader2 className="size-3.5 animate-spin" />}
               Save
             </Button>
             <Button
@@ -462,9 +495,18 @@ export function OverviewTab({
               variant="outline"
               onClick={() => provision.mutate()}
               disabled={provision.isPending}
+              title="Rebuild the server folder's mods, keys and links from the saved settings"
             >
-              <RefreshCw className="size-3.5" /> Re-provision
+              {provision.isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+              Re-provision
             </Button>
+            <span className="text-xs text-muted-foreground">
+              {save.isPending ? "Saving…" : dirty ? "Unsaved changes" : "No unsaved changes"}
+            </span>
           </div>
         </CardContent>
       </Card>

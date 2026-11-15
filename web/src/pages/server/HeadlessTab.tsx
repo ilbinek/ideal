@@ -5,9 +5,12 @@ import { api } from "@/lib/api";
 import { useServers } from "@/hooks/useServers";
 import { useHeadlessLogs } from "@/hooks/useServerLogs";
 import { useLogFile } from "@/hooks/useLogFile";
+import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
 import { formatDate, formatBytes, formatCpuPercent, formatMemoryOfHost } from "@/lib/utils";
 import { LogPane } from "@/components/LogViewer";
+import { QueryError } from "@/components/QueryError";
 import { useConfirm } from "@/components/ui/confirm";
+import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -35,6 +38,7 @@ export function HeadlessTab({
   serverRunning: boolean;
 }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const { headlessFor } = useServers();
   const liveClients = headlessFor(serverId);
 
@@ -49,15 +53,21 @@ export function HeadlessTab({
     },
   });
 
-  const [countInput, setCountInput] = useState("0");
+  // Empty until the saved count has loaded: applying a made-up 0 over a count
+  // that has not arrived yet would remove every client.
+  const [countInput, setCountInput] = useState("");
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [actionError, setActionError] = useState("");
 
+  const savedCount = headless.data?.count;
   useEffect(() => {
-    if (headless.data) {
-      setCountInput(String(headless.data.count));
-    }
-  }, [headless.data?.count]);
+    if (savedCount !== undefined) setCountInput(String(savedCount));
+  }, [savedCount]);
+
+  const wantedCount = parseInt(countInput, 10);
+  const countDirty =
+    savedCount !== undefined && Number.isFinite(wantedCount) && wantedCount !== savedCount;
+  useUnsavedChanges("the headless client count", countDirty);
 
   // Prefer live SSE status, fall back to REST payload.
   const bySlot = new Map<number, HeadlessClientSnapshot>();
@@ -86,9 +96,13 @@ export function HeadlessTab({
     selected?.status === "running" || selected?.status === "starting";
 
   const setCount = useMutation({
-    mutationFn: () => api.setHeadlessCount(serverId, parseInt(countInput, 10) || 0),
-    onSuccess: () => {
+    mutationFn: (count: number) => api.setHeadlessCount(serverId, count),
+    onSuccess: (data, count) => {
       setActionError("");
+      toast.success(
+        count === 1 ? "1 headless client configured" : `${count} headless clients configured`,
+      );
+      queryClient.setQueryData(["headless", serverId], data);
       queryClient.invalidateQueries({ queryKey: ["headless", serverId] });
       queryClient.invalidateQueries({ queryKey: ["servers", serverId] });
     },
@@ -136,6 +150,17 @@ export function HeadlessTab({
     stopHc.isPending ||
     restartHc.isPending;
 
+  if (headless.isError) {
+    return (
+      <QueryError
+        what="the headless clients"
+        error={headless.error}
+        onRetry={() => headless.refetch()}
+        retrying={headless.isFetching}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <Card>
@@ -163,8 +188,8 @@ export function HeadlessTab({
             </div>
             <Button
               size="sm"
-              disabled={busy || !Number.isFinite(parseInt(countInput, 10))}
-              onClick={() => setCount.mutate()}
+              disabled={busy || !countDirty}
+              onClick={() => setCount.mutate(wantedCount)}
             >
               {setCount.isPending ? (
                 <Loader2 className="size-3.5 animate-spin" />

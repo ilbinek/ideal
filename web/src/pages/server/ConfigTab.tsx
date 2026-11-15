@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useConfirmDiscard, useUnsavedChanges } from "@/hooks/useUnsavedChanges";
+import { QueryError } from "@/components/QueryError";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { useToast } from "@/components/ui/toast";
 import {
   applyServerCfgForm,
   defaultServerCfgForm,
@@ -14,36 +17,22 @@ import {
   type ServerCfgSimpleForm,
 } from "@/lib/serverCfg";
 
-export function ConfigTab({ serverId, serverStatus }: { serverId: number; serverStatus: string }) {
-  type ConfigKind = "server.cfg" | "basic.cfg" | "profile";
-  type ServerCfgView = "simple" | "raw";
+type ConfigKind = "server.cfg" | "basic.cfg" | "profile";
+type ServerCfgView = "simple" | "raw";
 
+export function ConfigTab({ serverId, serverStatus }: { serverId: number; serverStatus: string }) {
+  const confirmDiscard = useConfirmDiscard();
   const server = useQuery({
     queryKey: ["servers", serverId],
     queryFn: () => api.getServer(serverId),
   });
   const [kind, setKind] = useState<ConfigKind>("server.cfg");
-  const [serverCfgView, setServerCfgView] = useState<ServerCfgView>("simple");
   const [profileFile, setProfileFile] = useState<string | null>(null);
-  const [content, setContent] = useState("");
-  const [form, setForm] = useState<ServerCfgSimpleForm>(defaultServerCfgForm);
-  const [dirty, setDirty] = useState(false);
 
   const profileFiles = useQuery({
     queryKey: ["profileFiles", serverId, serverStatus],
     queryFn: () => api.listProfileFiles(serverId),
     enabled: kind === "profile",
-  });
-
-  const cfg = useQuery({
-    queryKey: ["config", serverId, kind, profileFile],
-    queryFn: () => {
-      if (kind === "profile" && profileFile) {
-        return api.getProfileFile(serverId, profileFile);
-      }
-      return api.getServerConfig(serverId, kind);
-    },
-    enabled: kind !== "profile" || !!profileFile,
   });
 
   useEffect(() => {
@@ -53,112 +42,53 @@ export function ConfigTab({ serverId, serverStatus }: { serverId: number; server
     }
   }, [kind, profileFiles.data, profileFile]);
 
-  useEffect(() => {
-    if (cfg.data) {
-      setContent(cfg.data.content);
-      if (kind === "server.cfg") {
-        setForm(parseServerCfgForm(cfg.data.content));
-      }
-      setDirty(false);
-    }
-  }, [cfg.data, kind, profileFile]);
-
-  const updateForm = <K extends keyof ServerCfgSimpleForm>(
-    key: K,
-    value: ServerCfgSimpleForm[K],
-  ) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
-    setDirty(true);
+  // Opening another file replaces the editor, so ask first when it has edits.
+  const openKind = async (next: ConfigKind) => {
+    if (next === kind || !(await confirmDiscard())) return;
+    setKind(next);
   };
-
-  const switchServerCfgView = (next: ServerCfgView) => {
-    if (next === serverCfgView) return;
-    if (next === "raw") {
-      setContent(applyServerCfgForm(content, form));
-    } else {
-      setForm(parseServerCfgForm(content));
-    }
-    setServerCfgView(next);
+  const openProfileFile = async (next: string) => {
+    if (next === profileFile || !(await confirmDiscard())) return;
+    setProfileFile(next);
   };
-
-  const save = useMutation({
-    mutationFn: () => {
-      if (kind === "profile" && profileFile) {
-        return api.putProfileFile(serverId, profileFile, content);
-      }
-      let toSave = content;
-      if (kind === "server.cfg" && serverCfgView === "simple") {
-        toSave = applyServerCfgForm(content, form);
-        setContent(toSave);
-      }
-      return api.putServerConfig(serverId, kind, toSave);
-    },
-    onSuccess: () => setDirty(false),
-  });
 
   const profileLabel = server.data?.profileName ?? "Server";
   const profileFolder = `profiles/home/${profileLabel}/`;
+  const running = serverStatus === "running" || serverStatus === "starting";
 
   return (
     <Card>
       <CardHeader className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap gap-2">
-            {(["server.cfg", "basic.cfg", "profile"] as const).map((k) => (
-              <Button
-                key={k}
-                size="sm"
-                variant={kind === k ? "default" : "outline"}
-                onClick={() => {
-                  if (kind === "server.cfg" && serverCfgView === "simple" && dirty) {
-                    setContent(applyServerCfgForm(content, form));
-                  }
-                  setKind(k);
-                  setDirty(false);
-                }}
-              >
-                {k === "profile" ? "Profile" : k}
-              </Button>
-            ))}
-          </div>
-          <Button size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-            Save
-          </Button>
+        <div className="flex flex-wrap gap-2">
+          {(["server.cfg", "basic.cfg", "profile"] as const).map((k) => (
+            <Button
+              key={k}
+              size="sm"
+              variant={kind === k ? "default" : "outline"}
+              onClick={() => void openKind(k)}
+            >
+              {k === "profile" ? "Profile" : k}
+            </Button>
+          ))}
         </div>
-        {kind === "server.cfg" && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant={serverCfgView === "simple" ? "default" : "outline"}
-              onClick={() => switchServerCfgView("simple")}
-            >
-              Simple
-            </Button>
-            <Button
-              size="sm"
-              variant={serverCfgView === "raw" ? "default" : "outline"}
-              onClick={() => switchServerCfgView("raw")}
-            >
-              Raw
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              Simple edits the common settings; Raw opens the full server.cfg.
-            </p>
-          </div>
-        )}
         {kind === "profile" && (
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-xs text-muted-foreground">
               Profile folder: <code>{profileFolder}</code>
             </p>
-            {profileFiles.data && profileFiles.data.length > 0 ? (
+            {profileFiles.isError ? (
+              <QueryError
+                what="the profile files"
+                error={profileFiles.error}
+                onRetry={() => profileFiles.refetch()}
+                retrying={profileFiles.isFetching}
+              />
+            ) : profileFiles.data && profileFiles.data.length > 0 ? (
               <select
                 className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
                 value={profileFile ?? ""}
-                onChange={(e) => {
-                  setProfileFile(e.target.value);
-                  setDirty(false);
-                }}
+                aria-label="Profile file"
+                onChange={(e) => void openProfileFile(e.target.value)}
               >
                 {profileFiles.data.map((f) => (
                   <option key={f.name} value={f.name}>
@@ -166,6 +96,8 @@ export function ConfigTab({ serverId, serverStatus }: { serverId: number; server
                   </option>
                 ))}
               </select>
+            ) : profileFiles.isLoading ? (
+              <Loader2 className="size-4 animate-spin text-muted-foreground" />
             ) : (
               <p className="text-xs text-muted-foreground">
                 No profile files yet — start the server once to generate them.
@@ -175,23 +107,20 @@ export function ConfigTab({ serverId, serverStatus }: { serverId: number; server
         )}
       </CardHeader>
       <CardContent>
-        {cfg.isLoading ? (
-          <Loader2 className="size-5 animate-spin" />
-        ) : kind === "profile" && !profileFile ? (
+        {kind === "profile" && !profileFile ? (
           <p className="text-sm text-muted-foreground">
             No profile file selected. Run the server to create profile files in{" "}
             <code>{profileFolder}</code>.
           </p>
-        ) : kind === "server.cfg" && serverCfgView === "simple" ? (
-          <ServerCfgSimpleFormFields form={form} onChange={updateForm} />
         ) : (
-          <textarea
-            className="min-h-[400px] w-full rounded-md border border-input bg-background p-3 font-mono text-xs"
-            value={content}
-            onChange={(e) => {
-              setContent(e.target.value);
-              setDirty(true);
-            }}
+          // Keyed by the file: each file gets an editor of its own, so one
+          // file's text can never be shown for, or saved over, another.
+          <ConfigEditor
+            key={`${kind}/${kind === "profile" ? profileFile : ""}`}
+            serverId={serverId}
+            kind={kind}
+            profileFile={kind === "profile" ? profileFile : null}
+            running={running}
           />
         )}
       </CardContent>
@@ -199,6 +128,171 @@ export function ConfigTab({ serverId, serverStatus }: { serverId: number; server
   );
 }
 
+/** Loads one config file, lets it be edited, and saves it. */
+function ConfigEditor({
+  serverId,
+  kind,
+  profileFile,
+  running,
+}: {
+  serverId: number;
+  kind: ConfigKind;
+  profileFile: string | null;
+  running: boolean;
+}) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const fileName = kind === "profile" ? (profileFile ?? "") : kind;
+  const queryKey = ["config", serverId, kind, profileFile];
+
+  const cfg = useQuery({
+    queryKey,
+    queryFn: () =>
+      kind === "profile" && profileFile
+        ? api.getProfileFile(serverId, profileFile)
+        : api.getServerConfig(serverId, kind),
+  });
+
+  // null until the file has loaded: there is nothing to edit, or to save, before.
+  const [content, setContent] = useState<string | null>(null);
+  const [form, setForm] = useState<ServerCfgSimpleForm>(defaultServerCfgForm);
+  const [view, setView] = useState<ServerCfgView>("simple");
+  const [dirty, setDirty] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  useUnsavedChanges(fileName, dirty);
+
+  // Take the file's text when it arrives, and again when a fresher copy does,
+  // but never over edits in progress.
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const loaded = cfg.data?.content;
+  useEffect(() => {
+    if (loaded === undefined || dirtyRef.current) return;
+    setContent(loaded);
+    if (kind === "server.cfg") setForm(parseServerCfgForm(loaded));
+  }, [loaded, kind]);
+
+  const simple = kind === "server.cfg" && view === "simple";
+
+  const updateForm = <K extends keyof ServerCfgSimpleForm>(
+    key: K,
+    value: ServerCfgSimpleForm[K],
+  ) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setDirty(true);
+  };
+
+  const switchView = (next: ServerCfgView) => {
+    if (next === view || content === null) return;
+    if (next === "raw") {
+      setContent(applyServerCfgForm(content, form));
+    } else {
+      setForm(parseServerCfgForm(content));
+    }
+    setView(next);
+  };
+
+  const save = useMutation({
+    mutationFn: async (text: string) => {
+      if (kind === "profile" && profileFile) {
+        await api.putProfileFile(serverId, profileFile, text);
+      } else {
+        await api.putServerConfig(serverId, kind, text);
+      }
+      return text;
+    },
+    onSuccess: (text) => {
+      setSaveError("");
+      setDirty(false);
+      setContent(text);
+      // What was saved is what the file holds now, also for the next visit.
+      queryClient.setQueryData(queryKey, { content: text });
+      toast.success(
+        `${fileName} saved`,
+        running ? "The server reads it the next time it starts." : undefined,
+      );
+    },
+    onError: (err) => {
+      const message = err instanceof Error ? err.message : "Failed to save";
+      setSaveError(message);
+      toast.error(`${fileName} was not saved`, message);
+    },
+  });
+
+  if (cfg.isError) {
+    return (
+      <QueryError
+        what={fileName}
+        error={cfg.error}
+        onRetry={() => cfg.refetch()}
+        retrying={cfg.isFetching}
+      />
+    );
+  }
+  if (content === null) {
+    return <Loader2 className="size-5 animate-spin text-muted-foreground" />;
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {kind === "server.cfg" && (
+          <>
+            <Button
+              size="sm"
+              variant={view === "simple" ? "default" : "outline"}
+              onClick={() => switchView("simple")}
+            >
+              Simple
+            </Button>
+            <Button
+              size="sm"
+              variant={view === "raw" ? "default" : "outline"}
+              onClick={() => switchView("raw")}
+            >
+              Raw
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Simple edits the common settings; Raw opens the full server.cfg.
+            </p>
+          </>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            {save.isPending ? "Saving…" : dirty ? "Unsaved changes" : "No unsaved changes"}
+          </span>
+          <Button
+            size="sm"
+            disabled={!dirty || save.isPending}
+            onClick={() => save.mutate(simple ? applyServerCfgForm(content, form) : content)}
+          >
+            {save.isPending && <Loader2 className="size-3.5 animate-spin" />}
+            Save
+          </Button>
+        </div>
+      </div>
+      {saveError && (
+        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {saveError}
+        </p>
+      )}
+      {simple ? (
+        <ServerCfgSimpleFormFields form={form} onChange={updateForm} />
+      ) : (
+        <textarea
+          className="min-h-[400px] w-full rounded-md border border-input bg-background p-3 font-mono text-xs"
+          value={content}
+          aria-label={fileName}
+          spellCheck={false}
+          onChange={(e) => {
+            setContent(e.target.value);
+            setDirty(true);
+          }}
+        />
+      )}
+    </div>
+  );
+}
 function ServerCfgSimpleFormFields({
   form,
   onChange,
