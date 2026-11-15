@@ -1,6 +1,6 @@
 module arma3modmanager
 
-go 1.25.1
+go 1.26.0
 
 godebug multipathtcp=0
 
@@ -8,14 +8,14 @@ require (
 	github.com/ilbinek/godishook v1.0.0
 	github.com/mattn/go-sqlite3 v1.14.19
 	github.com/shirou/gopsutil/v4 v4.26.6
-	golang.org/x/net v0.32.0
-	golang.org/x/sys v0.41.0
+	golang.org/x/net v0.62.0
+	golang.org/x/sys v0.49.0
 )
 
 require (
 	github.com/ebitengine/purego v0.10.0 // indirect
 	github.com/go-ole/go-ole v1.2.6 // indirect
-	github.com/klauspost/compress v1.18.6 // indirect
+	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/lufia/plan9stats v0.0.0-20211012122336-39d0f177ccd0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/tklauser/go-sysconf v0.3.16 // indirect
