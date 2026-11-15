@@ -13,6 +13,7 @@ class CfgPatches {
         url = "";
         units[] = {};
         weapons[] = {};
+        // getUserInfo, allUsers and the admin state event came with 2.06.
         requiredVersion = 2.06;
         requiredAddons[] = {"A3_Functions_F"};
     };
@@ -22,11 +23,19 @@ class CfgFunctions {
     class ideal_agent {
         class main {
             file = "\ideal_agent\functions";
-            // Runs once when the server process has loaded its add-ons,
-            // before any mission.
+            // Once, when the server process has loaded its add-ons.
             class preStart {
                 preStart = 1;
             };
+            // At the start of every mission, before its objects exist.
+            class preInit {
+                preInit = 1;
+            };
+            class send {};
+            class tick {};
+            class roster {};
+            class poll {};
+            class handle {};
         };
     };
 };

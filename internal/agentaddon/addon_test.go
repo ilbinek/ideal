@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -94,9 +95,34 @@ func TestBuildPBOHoldsTheAddon(t *testing.T) {
 		t.Errorf("config.cpp is missing or not the add-on's:\n%s", cfg)
 	}
 	// Every function the config declares has its file, under the name the
-	// game derives from the class name.
-	if _, ok := byName[`functions\fn_preStart.sqf`]; !ok {
-		t.Errorf("fn_preStart.sqf is not in the PBO: %v", keys(byName))
+	// game derives from the class name, and every file is declared: a
+	// function without its file stops the server at start-up with an error.
+	functions := cfg[strings.Index(cfg, "class CfgFunctions"):]
+	functions = functions[strings.Index(functions, `file = "\ideal_agent\functions"`):]
+	declared := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^\s*class (\w+)\s*(?:\{\};|\{\s*$)`).FindAllStringSubmatch(functions, -1) {
+		declared[`functions\fn_`+m[1]+`.sqf`] = true
+	}
+	if len(declared) < 7 {
+		t.Fatalf("only found these declarations: %v", declared)
+	}
+	for name := range declared {
+		if _, ok := byName[name]; !ok {
+			t.Errorf("%s is declared in config.cpp but not in the PBO: %v", name, keys(byName))
+		}
+	}
+	for name, content := range byName {
+		if strings.HasPrefix(name, `functions\`) {
+			if !declared[name] {
+				t.Errorf("%s is in the PBO but not declared in config.cpp", name)
+			}
+			// Functions call each other by their full names.
+			for _, m := range regexp.MustCompile(`ideal_agent_fnc_(\w+)`).FindAllStringSubmatch(content, -1) {
+				if !declared[`functions\fn_`+m[1]+`.sqf`] {
+					t.Errorf("%s calls ideal_agent_fnc_%s, which is not declared", name, m[1])
+				}
+			}
+		}
 	}
 	for name, content := range byName {
 		if strings.Contains(content, "\r") {
