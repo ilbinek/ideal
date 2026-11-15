@@ -36,21 +36,41 @@ func TestAppLogReturnsWhatIsNewSinceTheCursor(t *testing.T) {
 		return body.Lines, body.Latest
 	}
 
+	// Other tests of this package leave work running that may log a line of
+	// its own at any moment. Those lines are let through; the test's own are
+	// told apart by their tag.
+	own := func(lines []applog.Line) []applog.Line {
+		var mine []applog.Line
+		for _, l := range lines {
+			if strings.Contains(l.Text, "[TEST] ") {
+				mine = append(mine, l)
+			}
+		}
+		return mine
+	}
+
 	_, start := read("")
 	log.Print("[TEST] first")
 	log.Print("[TEST] second")
 
 	lines, latest := read("?after=" + itoa(start))
-	if len(lines) != 2 || latest != start+2 {
-		t.Fatalf("want the two new lines, got %d (latest %d, was %d)", len(lines), latest, start)
+	if len(lines) < 2 || latest != start+int64(len(lines)) {
+		t.Fatalf("want the new lines, got %d (latest %d, was %d)", len(lines), latest, start)
 	}
-	if !strings.HasSuffix(lines[0].Text, "[TEST] first") || !strings.HasSuffix(lines[1].Text, "[TEST] second") {
+	for i, l := range lines {
+		if l.Seq != start+int64(i)+1 {
+			t.Fatalf("the lines after %d are not numbered in order: %+v", start, lines)
+		}
+	}
+	mine := own(lines)
+	if len(mine) != 2 || !strings.HasSuffix(mine[0].Text, "[TEST] first") || !strings.HasSuffix(mine[1].Text, "[TEST] second") {
 		t.Fatalf("lines: %+v", lines)
 	}
-	if again, _ := read("?after=" + itoa(latest)); len(again) != 0 {
-		t.Fatalf("nothing new expected, got %+v", again)
+	if again, _ := read("?after=" + itoa(latest)); len(own(again)) != 0 {
+		t.Fatalf("nothing new of this test's expected, got %+v", again)
 	}
-	if one, _ := read("?limit=1"); len(one) != 1 || !strings.HasSuffix(one[0].Text, "[TEST] second") {
-		t.Fatalf("a first read with a limit gets the newest line: %+v", one)
+	one, newest := read("?limit=1")
+	if len(one) != 1 || one[0].Seq != newest || newest < latest {
+		t.Fatalf("a first read with a limit gets the newest line: %+v (latest %d)", one, newest)
 	}
 }
