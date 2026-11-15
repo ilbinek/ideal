@@ -7,24 +7,29 @@ function escapeRegExp(s: string): string {
 }
 
 /**
+ * A quoted string as Arma's config format writes it: a double quote inside the
+ * string is written twice, and a backslash is an ordinary character.
+ */
+const QUOTED = `"(?:[^"\\n]|"")*"`;
+
+/**
  * Match a scalar assignment line, optionally followed by an inline // comment.
  * Captures: [1]=leading indent, [2]=trailing whitespace + optional // comment.
+ * The value is a quoted string, which may itself contain a semicolon, or
+ * anything else up to the semicolon.
  */
 function assignmentLineRe(key: string): RegExp {
   return new RegExp(
-    `^(\\s*)${escapeRegExp(key)}\\s*=\\s*[^;\\n]*;(\\s*(?://[^\\n]*)?)\\s*$`,
+    `^(\\s*)${escapeRegExp(key)}\\s*=\\s*(?:${QUOTED}|[^;\\n]*);(\\s*(?://[^\\n]*)?)\\s*$`,
     "gim",
   );
 }
 
 /** Read a quoted string assignment: key = "value"; */
 export function getCfgString(content: string, key: string): string | undefined {
-  const re = new RegExp(
-    `^\\s*${escapeRegExp(key)}\\s*=\\s*"([^"]*)"\\s*;`,
-    "im",
-  );
+  const re = new RegExp(`^\\s*${escapeRegExp(key)}\\s*=\\s*(${QUOTED})\\s*;`, "im");
   const m = content.match(re);
-  return m ? m[1] : undefined;
+  return m ? m[1].slice(1, -1).replace(/""/g, '"') : undefined;
 }
 
 /** Read a numeric assignment: key = 32; (also accepts unquoted). */
@@ -49,7 +54,8 @@ export function getCfgBool(content: string, key: string): boolean | undefined {
 function formatValue(value: string | number | boolean, kind: CfgValueKind): string {
   switch (kind) {
     case "string":
-      return `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+      // A value cannot span lines; a quote is doubled and nothing else is escaped.
+      return `"${String(value).replace(/[\r\n]+/g, " ").replace(/"/g, '""')}"`;
     case "number":
       return String(Number(value));
     case "bool":
@@ -75,7 +81,9 @@ export function setCfgValue(
   // Use match, not next!==content: unchanged values must not append duplicates.
   if (re.test(content)) {
     re.lastIndex = 0;
-    return content.replace(re, `$1${assignment}$2`);
+    // A function, not a replacement string: in a string, "$&" or "$1" inside
+    // the value (a password, say) would be taken as a substitution pattern.
+    return content.replace(re, (_line, indent: string, tail: string) => `${indent}${assignment}${tail}`);
   }
   const trimmed = content.replace(/\s*$/, "");
   const sep = trimmed.length === 0 || trimmed.endsWith("\n") ? "" : "\n";

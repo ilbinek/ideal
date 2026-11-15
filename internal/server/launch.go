@@ -150,7 +150,8 @@ func BuildHeadlessLaunchArgs(serverID, slot int) (*LaunchArgs, error) {
 	}, nil
 }
 
-var serverCfgPasswordRe = regexp.MustCompile(`(?im)^\s*password\s*=\s*"([^"]*)"\s*;`)
+// A quoted config string: a double quote inside it is written twice.
+var serverCfgPasswordRe = regexp.MustCompile(`(?im)^\s*password\s*=\s*"((?:[^"\n]|"")*)"\s*;`)
 
 // ParseServerCfgPassword reads password = "..." from the instance server.cfg.
 func ParseServerCfgPassword(slug string) string {
@@ -158,11 +159,15 @@ func ParseServerCfgPassword(slug string) string {
 	if err != nil {
 		return ""
 	}
+	return parseCfgPassword(content)
+}
+
+func parseCfgPassword(content string) string {
 	m := serverCfgPasswordRe.FindStringSubmatch(content)
 	if len(m) < 2 {
 		return ""
 	}
-	return m[1]
+	return strings.ReplaceAll(m[1], `""`, `"`)
 }
 
 func buildModParams(instanceDir string, serverID int, slug string) (modParam, serverModParam string) {
