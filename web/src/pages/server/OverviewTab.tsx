@@ -12,6 +12,8 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LiveMetricsCard } from "./metrics";
 import { ServerDisk } from "./ServerDisk";
+import { useServers } from "@/hooks/useServers";
+import { AgentCard } from "./AgentCard";
 
 function formatAffinityLabel(cpus: number[]): string {
   if (!cpus.length) return "Not pinned (all cores)";
@@ -55,6 +57,8 @@ export function OverviewTab({
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const { statusFor } = useServers();
+  const live = statusFor(serverId);
   const branches = useQuery({ queryKey: ["branches"], queryFn: () => api.getBranches() });
   const modsets = useQuery({ queryKey: ["modsets"], queryFn: () => api.getModsets() });
   const servers = useQuery({ queryKey: ["servers"], queryFn: () => api.getServers() });
@@ -511,6 +515,8 @@ export function OverviewTab({
           </div>
         </CardContent>
       </Card>
+
+      <AgentCard serverId={serverId} live={live} />
 
       <ServerDisk serverId={serverId} />
 

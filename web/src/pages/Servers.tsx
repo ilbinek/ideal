@@ -286,6 +286,16 @@ export function Servers() {
                     </CardTitle>
                     <Badge variant={statusVariant(status)}>{status}</Badge>
                     <RestartNeededBadge live={live} />
+                    {live?.agent?.state === "frozen" && (
+                      <Badge variant="destructive" title="A mission runs, but the game loop has stopped giving signs of life">
+                        frozen
+                      </Badge>
+                    )}
+                    {live?.players !== undefined && (
+                      <Badge variant="outline" title="Players connected, as the server add-on reports">
+                        {live.players} player{live.players === 1 ? "" : "s"}
+                      </Badge>
+                    )}
                     {perms.isFullAdmin && (srv.cpuAffinity?.length ?? 0) > 0 && (
                       <Badge variant="outline" className="font-mono text-[10px]">
                         CPU{" "}

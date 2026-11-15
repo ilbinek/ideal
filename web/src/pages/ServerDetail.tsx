@@ -174,6 +174,16 @@ function AutomationBadges({
           automation paused
         </Badge>
       ) : null}
+      {live.agent?.state === "frozen" ? (
+        <Badge variant="destructive" title="A mission runs, but the game loop has stopped giving signs of life">
+          frozen
+        </Badge>
+      ) : null}
+      {live.players !== undefined ? (
+        <Badge variant="outline" title="Players connected, as the server add-on reports">
+          {live.players} player{live.players === 1 ? "" : "s"}
+        </Badge>
+      ) : null}
     </>
   );
 }

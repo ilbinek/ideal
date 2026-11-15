@@ -25,16 +25,19 @@ export function MonitorSettingsCard() {
 
   const [lowDiskWarnGb, setLowDiskWarnGb] = useState(10);
   const [diskReserveGb, setDiskReserveGb] = useState(2);
+  const [frozenAfterMin, setFrozenAfterMin] = useState(5);
 
   useEffect(() => {
     if (data) {
       setLowDiskWarnGb(data.lowDiskWarnGb);
       setDiskReserveGb(data.diskReserveGb);
+      setFrozenAfterMin(Math.max(1, Math.round(data.frozenAfterSec / 60)));
     }
   }, [data]);
 
   const save = useMutation({
-    mutationFn: () => api.saveMonitorSettings({ lowDiskWarnGb, diskReserveGb }),
+    mutationFn: () =>
+      api.saveMonitorSettings({ lowDiskWarnGb, diskReserveGb, frozenAfterSec: frozenAfterMin * 60 }),
     onSuccess: (saved) => {
       toast.success("Problem checks saved");
       queryClient.setQueryData(["settings", "monitor"], saved);
@@ -83,6 +86,24 @@ export function MonitorSettingsCard() {
             A mod download or branch install that would leave less than this free is not started,
             and says how much it needs. A full disk stops running servers from writing logs and
             can corrupt the database. 0 turns the check off.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="monitor-frozen-after">Call a server frozen after (minutes)</Label>
+          <Input
+            id="monitor-frozen-after"
+            type="number"
+            min={1}
+            max={60}
+            className="max-w-40"
+            value={frozenAfterMin}
+            onChange={(e) =>
+              setFrozenAfterMin(Math.min(60, Math.max(1, Math.floor(Number(e.target.value) || 1))))
+            }
+          />
+          <p className="text-xs text-muted-foreground">
+            A server in a mission whose game loop gives no sign of life for this long is marked
+            as frozen and reported. Ideal does not restart it. This needs the server add-on.
           </p>
         </div>
         {isError && <p className="text-xs text-destructive">Could not load these settings.</p>}
