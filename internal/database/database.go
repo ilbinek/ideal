@@ -48,6 +48,9 @@ type Mod struct {
 	LastNotifiedUpdated int64     `json:"-"` // Steam time_updated last Discord-notified for
 	// Signature is the last .pbo/.bisign/.bikey check of the current generation (nil = not checked yet).
 	Signature *utils.SignatureReport `json:"signature,omitempty"`
+	// SizeBytes is what the downloaded mod takes on disk; 0 when not
+	// downloaded or not measured yet.
+	SizeBytes int64 `json:"sizeBytes"`
 }
 
 func Init() error {
@@ -125,6 +128,7 @@ func migrate() error {
 		"ALTER TABLE config ADD COLUMN use_docker INTEGER DEFAULT 0",
 		"ALTER TABLE mods ADD COLUMN last_notified_updated INTEGER DEFAULT 0",
 		"ALTER TABLE mods ADD COLUMN signature_report TEXT DEFAULT ''",
+		"ALTER TABLE mods ADD COLUMN size_bytes INTEGER NOT NULL DEFAULT 0",
 	}
 	for _, stmt := range alters {
 		if _, err := db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
@@ -288,7 +292,7 @@ func GetMods(modsetID int) ([]Mod, error) {
 	rows, err := db.Query(`
 		SELECT m.id, m.workshop_id, m.name, m.downloaded, COALESCE(m.local_path, ''), 
 		       COALESCE(m.last_updated, ''), COALESCE(m.last_checked, ''), m.update_available,
-		       COALESCE(m.last_notified_updated, 0), COALESCE(m.signature_report, '')
+		       COALESCE(m.last_notified_updated, 0), COALESCE(m.signature_report, ''), COALESCE(m.size_bytes, 0)
 		FROM mods m
 		INNER JOIN modset_mods mm ON m.id = mm.mod_id
 		WHERE mm.modset_id = ?
@@ -305,7 +309,7 @@ func GetExclusiveMods(modsetID int) ([]Mod, error) {
 	rows, err := db.Query(`
 		SELECT m.id, m.workshop_id, m.name, m.downloaded, COALESCE(m.local_path, ''),
 		       COALESCE(m.last_updated, ''), COALESCE(m.last_checked, ''), m.update_available,
-		       COALESCE(m.last_notified_updated, 0), COALESCE(m.signature_report, '')
+		       COALESCE(m.last_notified_updated, 0), COALESCE(m.signature_report, ''), COALESCE(m.size_bytes, 0)
 		FROM mods m
 		INNER JOIN modset_mods mm ON m.id = mm.mod_id
 		WHERE mm.modset_id = ?
@@ -325,7 +329,7 @@ func GetAllMods() ([]Mod, error) {
 	rows, err := db.Query(`
 		SELECT id, workshop_id, name, downloaded, COALESCE(local_path, ''), 
 		       COALESCE(last_updated, ''), COALESCE(last_checked, ''), update_available,
-		       COALESCE(last_notified_updated, 0), COALESCE(signature_report, '')
+		       COALESCE(last_notified_updated, 0), COALESCE(signature_report, ''), COALESCE(size_bytes, 0)
 		FROM mods 
 		ORDER BY name`)
 	if err != nil {
@@ -341,7 +345,7 @@ func scanMods(rows *sql.Rows) ([]Mod, error) {
 		var m Mod
 		var lastUpdated, lastChecked, sigReport string
 		if err := rows.Scan(&m.ID, &m.WorkshopID, &m.Name, &m.Downloaded,
-			&m.LocalPath, &lastUpdated, &lastChecked, &m.UpdateAvailable, &m.LastNotifiedUpdated, &sigReport); err != nil {
+			&m.LocalPath, &lastUpdated, &lastChecked, &m.UpdateAvailable, &m.LastNotifiedUpdated, &sigReport, &m.SizeBytes); err != nil {
 			return nil, err
 		}
 		m.Signature = decodeSignatureReport(sigReport)
@@ -434,7 +438,7 @@ func GetModsByIDs(ids []int) ([]Mod, error) {
 	query := fmt.Sprintf(`
 		SELECT id, workshop_id, name, downloaded, COALESCE(local_path, ''),
 		       COALESCE(last_updated, ''), COALESCE(last_checked, ''), update_available,
-		       COALESCE(last_notified_updated, 0), COALESCE(signature_report, '')
+		       COALESCE(last_notified_updated, 0), COALESCE(signature_report, ''), COALESCE(size_bytes, 0)
 		FROM mods
 		WHERE id IN (%s)`, strings.Join(placeholders, ","))
 	rows, err := db.Query(query, args...)
@@ -453,7 +457,7 @@ func GetMod(id int) (*Mod, error) {
 
 	err := db.QueryRow(
 		`SELECT id, workshop_id, name, downloaded, local_path, last_updated, last_checked, update_available,
-		        COALESCE(last_notified_updated, 0), COALESCE(signature_report, '')
+		        COALESCE(last_notified_updated, 0), COALESCE(signature_report, ''), COALESCE(size_bytes, 0)
 		 FROM mods WHERE id = ?`,
 		id,
 	).Scan(
@@ -467,6 +471,7 @@ func GetMod(id int) (*Mod, error) {
 		&mod.UpdateAvailable,
 		&mod.LastNotifiedUpdated,
 		&sigReport,
+		&mod.SizeBytes,
 	)
 	if err != nil {
 		return nil, err

@@ -38,7 +38,7 @@ func defaultBackend() backend {
 				SteamCmdPath:        cfg.SteamCmdPath,
 			}, report)
 			if errors.Is(err, depot.ErrTool) {
-				return Stall("The download tool could not be started ("+err.Error()+"). Check its path in Settings", err)
+				return Stall(err.Error()+". Check the tool's path in Settings", err)
 			}
 			return err
 		},

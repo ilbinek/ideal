@@ -33,6 +33,9 @@ type ArmaBranch struct {
 	UpdateAvailable     bool      `json:"updateAvailable"`
 	LastChecked         time.Time `json:"lastChecked"`
 	LastNotifiedBuildID string    `json:"-"`
+	// SizeBytes is what the installed branch takes on disk; 0 when not
+	// installed or not measured yet.
+	SizeBytes int64 `json:"sizeBytes"`
 }
 
 type Server struct {
@@ -180,6 +183,7 @@ func migrateServerColumns() error {
 		"ALTER TABLE arma_branches ADD COLUMN update_available BOOLEAN DEFAULT 0",
 		"ALTER TABLE arma_branches ADD COLUMN last_checked TIMESTAMP",
 		"ALTER TABLE arma_branches ADD COLUMN last_notified_build_id TEXT DEFAULT ''",
+		"ALTER TABLE arma_branches ADD COLUMN size_bytes INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE servers ADD COLUMN cpu_affinity TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE servers ADD COLUMN memory_limit_mb INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE servers ADD COLUMN pid_create_ms INTEGER NOT NULL DEFAULT 0",
@@ -381,7 +385,7 @@ func GetBranches() ([]ArmaBranch, error) {
 	rows, err := db.Query(`
 		SELECT id, name, steam_branch, install_path, installed, COALESCE(last_updated, ''),
 		       COALESCE(build_id, ''), COALESCE(update_available, 0), COALESCE(last_checked, ''),
-		       COALESCE(last_notified_build_id, '')
+		       COALESCE(last_notified_build_id, ''), COALESCE(size_bytes, 0)
 		FROM arma_branches ORDER BY name`)
 	if err != nil {
 		return nil, err
@@ -393,7 +397,7 @@ func GetBranches() ([]ArmaBranch, error) {
 		var b ArmaBranch
 		var lastUpdated, lastChecked string
 		if err := rows.Scan(&b.ID, &b.Name, &b.SteamBranch, &b.InstallPath, &b.Installed, &lastUpdated,
-			&b.BuildID, &b.UpdateAvailable, &lastChecked, &b.LastNotifiedBuildID); err != nil {
+			&b.BuildID, &b.UpdateAvailable, &lastChecked, &b.LastNotifiedBuildID, &b.SizeBytes); err != nil {
 			return nil, err
 		}
 		if lastUpdated != "" {
@@ -414,10 +418,10 @@ func GetBranch(id int) (*ArmaBranch, error) {
 	err := db.QueryRow(`
 		SELECT id, name, steam_branch, install_path, installed, last_updated,
 		       COALESCE(build_id, ''), COALESCE(update_available, 0), last_checked,
-		       COALESCE(last_notified_build_id, '')
+		       COALESCE(last_notified_build_id, ''), COALESCE(size_bytes, 0)
 		FROM arma_branches WHERE id = ?`, id).
 		Scan(&b.ID, &b.Name, &b.SteamBranch, &b.InstallPath, &b.Installed, &lastUpdated,
-			&b.BuildID, &b.UpdateAvailable, &lastChecked, &b.LastNotifiedBuildID)
+			&b.BuildID, &b.UpdateAvailable, &lastChecked, &b.LastNotifiedBuildID, &b.SizeBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -438,10 +442,10 @@ func GetBranchBySteamBranch(steamBranch string) (*ArmaBranch, error) {
 	err := db.QueryRow(`
 		SELECT id, name, steam_branch, install_path, installed, last_updated,
 		       COALESCE(build_id, ''), COALESCE(update_available, 0), last_checked,
-		       COALESCE(last_notified_build_id, '')
+		       COALESCE(last_notified_build_id, ''), COALESCE(size_bytes, 0)
 		FROM arma_branches WHERE steam_branch = ? ORDER BY id LIMIT 1`, steamBranch).
 		Scan(&b.ID, &b.Name, &b.SteamBranch, &b.InstallPath, &b.Installed, &lastUpdated,
-			&b.BuildID, &b.UpdateAvailable, &lastChecked, &b.LastNotifiedBuildID)
+			&b.BuildID, &b.UpdateAvailable, &lastChecked, &b.LastNotifiedBuildID, &b.SizeBytes)
 	if err != nil {
 		return nil, err
 	}

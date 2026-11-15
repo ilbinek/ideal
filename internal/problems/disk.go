@@ -6,9 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shirou/gopsutil/v4/disk"
-
 	"arma3modmanager/internal/database"
+	"arma3modmanager/internal/diskinfo"
 	"arma3modmanager/internal/utils"
 )
 
@@ -19,13 +18,7 @@ const (
 )
 
 // freeSpace reports free and total bytes of the disk holding path. Tests replace it.
-var freeSpace = func(path string) (free, total uint64, err error) {
-	usage, err := disk.Usage(path)
-	if err != nil {
-		return 0, 0, err
-	}
-	return usage.Free, usage.Total, nil
-}
+var freeSpace = diskinfo.Free
 
 var monitorOnce sync.Once
 
@@ -93,8 +86,8 @@ func checkDisk() {
 				Severity:    SeverityWarning,
 				SubjectType: SubjectHost,
 				Title:       "Disk space is running low",
-				Detail: fmt.Sprintf("%s free of %s on the disk that holds Ideal's data (%s). Downloads and installs may fail. The warning level is %d GB.",
-					formatBytes(free), formatBytes(total), root, settings.LowDiskWarnGB),
+				Detail: fmt.Sprintf("%s free of %s on the disk that holds Ideal's data (%s). Downloads and installs that would leave less than %d GB free are not started. The warning level is %d GB.",
+					diskinfo.FormatBytes(free), diskinfo.FormatBytes(total), root, settings.DiskReserveGB, settings.LowDiskWarnGB),
 				Data: map[string]any{"freeBytes": free, "totalBytes": total, "path": root},
 			})
 		}
@@ -120,13 +113,3 @@ func RecheckDisk() {
 	checkDisk()
 }
 
-func formatBytes(b uint64) string {
-	switch {
-	case b >= 1<<40:
-		return fmt.Sprintf("%.1f TB", float64(b)/(1<<40))
-	case b >= gib:
-		return fmt.Sprintf("%.1f GB", float64(b)/gib)
-	default:
-		return fmt.Sprintf("%d MB", b/(1<<20))
-	}
-}

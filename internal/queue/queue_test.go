@@ -12,6 +12,7 @@ import (
 
 	"arma3modmanager/internal/database"
 	"arma3modmanager/internal/depot"
+	"arma3modmanager/internal/diskinfo"
 	"arma3modmanager/internal/steam"
 )
 
@@ -567,5 +568,53 @@ func TestDeletedModLeavesTheStoredQueue(t *testing.T) {
 	}
 	if got := stored(t); got != "22=error" {
 		t.Errorf("stored queue: %q", got)
+	}
+}
+
+// A mod that does not fit on the disk is not retried, and a queue full of them
+// tells the inbox once.
+func TestNoSpaceIsFinalAndAnnouncedOnce(t *testing.T) {
+	mods := openDB(t, "11", "22", "33")
+	m, f := newQueue(t, 1)
+	full := &diskinfo.NoSpaceError{Need: 5 << 30, Free: 3 << 30, Reserve: 2 << 30}
+	f.results["11"] = []error{full}
+	f.results["22"] = []error{fmt.Errorf("gosteam: %w", full)}
+
+	m.Enqueue(pick(mods, "11", "22", "33"))
+	snap := waitFor(t, m, "11=error 22=error 33=done")
+	if f.count("11") != 1 || f.count("22") != 1 {
+		t.Errorf("mods that do not fit were tried %d and %d times", f.count("11"), f.count("22"))
+	}
+	if msg := snap.Items[0].Message; !strings.Contains(msg, "5.0 GB needed") || !strings.Contains(msg, "3.0 GB free") {
+		t.Errorf("message: %q", msg)
+	}
+	// 33 fitted and went through, which closes the notice again; before that
+	// there was exactly one, for the queue and not per mod.
+	if got := openProblems(t); got != "" {
+		t.Errorf("problems after a download went through: %q", got)
+	}
+	all, err := database.ListProblems(true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || all[0].Kind != "no_space" || all[0].SubjectType != "downloads" || all[0].Count != 1 {
+		t.Errorf("problems raised: %+v", all)
+	}
+
+	// Still full: retrying fails again, and is announced again only because a
+	// download has gone through in between.
+	if n := m.RetryFailed(); n != 2 {
+		t.Fatalf("RetryFailed: %d", n)
+	}
+	waitFor(t, m, "11=error 22=error 33=done")
+	if got := openProblems(t); got != "no_space/downloads/" {
+		t.Errorf("problems after the retry: %q", got)
+	}
+	// Room has been made.
+	f.set(func() { f.results["11"], f.results["22"] = nil, nil })
+	m.RetryFailed()
+	waitFor(t, m, "11=done 22=done 33=done")
+	if got := openProblems(t); got != "" {
+		t.Errorf("problems at the end: %q", got)
 	}
 }

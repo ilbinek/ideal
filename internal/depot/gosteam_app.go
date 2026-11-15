@@ -15,6 +15,7 @@ import (
 	"github.com/tbdevent/gosteam/pkg/downloader"
 	"github.com/tbdevent/gosteam/pkg/manifest"
 	"github.com/tbdevent/gosteam/pkg/state"
+	gosync "github.com/tbdevent/gosteam/pkg/sync"
 )
 
 // DedicatedServerAppIDNum is the Arma 3 dedicated server Steam AppID.
@@ -105,6 +106,7 @@ func AppUpdateGoSteam(
 		if pct > lastPct {
 			lastPct = pct
 		}
+		space.Progress("branch:"+installDir, pct/100)
 		send(ProgressUpdate{Stage: "downloading", Message: fmt.Sprintf("%s %.1f%%", msg, pct), Percentage: pct})
 	}
 
@@ -175,11 +177,21 @@ func AppUpdateGoSteam(
 	}
 
 	send(ProgressUpdate{Stage: "connecting", Message: "Measuring depot sizes...", Percentage: 5})
-	sizes, err := measureDepotSizes(ctx, sess, store, depots)
+	sizes, need, err := measureDepotSizes(ctx, sess, store, depots, installDir)
 	if err != nil {
 		send(ProgressUpdate{Stage: "error", Message: err.Error(), Error: err})
 		return "", fmt.Errorf("gosteam measure depots: %w", err)
 	}
+
+	// Ask for the room of all depots together before the first one is
+	// touched: they are downloaded one after the other, and running out of
+	// disk at the third leaves a half-updated install.
+	spaceKey := "branch:" + installDir
+	if err := space.Admit(spaceKey, need); err != nil {
+		send(ProgressUpdate{Stage: "error", Message: err.Error(), Error: err})
+		return "", err
+	}
+	defer space.Release(spaceKey)
 
 	progMu.Lock()
 	for _, d := range depots {
@@ -226,28 +238,31 @@ func AppUpdateGoSteam(
 }
 
 // measureDepotSizes downloads each depot's manifest and returns per-depot
-// uncompressed file totals (keyed like downloader.FormatDepotKey). Manifests
-// are also written to the gosteam cache so the subsequent sync can reuse them
-// on disk even though the downloader still refreshes from the CDN.
+// uncompressed file totals (keyed like downloader.FormatDepotKey), and how
+// many bytes installing all of them into installDir will write: everything on
+// a first install, only the changed files on an update. Manifests are also
+// written to the gosteam cache so the subsequent sync can reuse them on disk
+// even though the downloader still refreshes from the CDN.
 func measureDepotSizes(
 	ctx context.Context,
 	sess *client.Session,
 	store *state.Store,
 	depots []app.Depot,
-) (map[string]uint64, error) {
+	installDir string,
+) (sizes map[string]uint64, need uint64, err error) {
 	c, err := cdn.New(ctx, sess.Steam(), sess.CellID())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	resolver := app.NewResolver(sess.Steam())
 	out := make(map[string]uint64, len(depots))
 	for _, depot := range depots {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		depotKey, err := c.DepotKey(ctx, depot.AppID, depot.DepotID)
 		if err != nil {
-			return nil, fmt.Errorf("depot %d key: %w", depot.DepotID, err)
+			return nil, 0, fmt.Errorf("depot %d key: %w", depot.DepotID, err)
 		}
 		mopts := cdn.ManifestOpts{Branch: depot.Branch}
 		if hash := resolver.BranchPasswordHash(depot.Branch); hash != "" {
@@ -255,16 +270,24 @@ func measureDepotSizes(
 		}
 		m, raw, err := c.DownloadManifestOpts(ctx, depot.AppID, depot.DepotID, depot.ManifestID, depotKey, mopts)
 		if err != nil {
-			return nil, fmt.Errorf("depot %d manifest: %w", depot.DepotID, err)
+			return nil, 0, fmt.Errorf("depot %d manifest: %w", depot.DepotID, err)
+		}
+		// The manifest this depot was last installed from, to tell what an
+		// update leaves alone. The same lookup the download itself makes.
+		var oldM *manifest.Manifest
+		if oldID := store.InstalledAppManifest(depot.AppID, depot.DepotID); oldID != 0 {
+			oldM, _ = manifest.Load(store.ManifestCachePath(depot.DepotID, oldID), depotKey)
 		}
 		if err := manifest.Save(store.ManifestCachePath(depot.DepotID, depot.ManifestID), raw); err != nil {
-			return nil, fmt.Errorf("depot %d manifest cache: %w", depot.DepotID, err)
+			return nil, 0, fmt.Errorf("depot %d manifest cache: %w", depot.DepotID, err)
 		}
+		write, _ := gosync.EstimateWrite(installDir, m, oldM)
+		need += write
 		var total uint64
 		for i := range m.Files {
 			total += m.Files[i].Size
 		}
 		out[downloader.FormatDepotKey(depot)] = total
 	}
-	return out, nil
+	return out, need, nil
 }

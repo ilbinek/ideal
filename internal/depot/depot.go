@@ -49,11 +49,18 @@ type Options struct {
 // tools and returns when the tool has exited. report is told how far it is; it
 // is not called after Download has returned. Cancelling ctx kills the tool.
 //
-// An error that matches ErrTool means the tool itself could not be started.
+// An error that matches ErrTool means the tool itself could not be started;
+// one that matches diskinfo.ErrNoSpace, that the disk is too full to start.
 func Download(ctx context.Context, opts Options, report func(ProgressUpdate)) error {
 	if report == nil {
 		report = func(ProgressUpdate) {}
 	}
+	// The external tools do not say how much they are going to write, so all
+	// that can be asked is whether the disk's reserve is still intact.
+	if err := space.Admit(modSpaceKey(opts.WorkshopID), 0); err != nil {
+		return err
+	}
+	defer space.Release(modSpaceKey(opts.WorkshopID))
 	switch opts.Downloader {
 	case DownloaderSteamCmd:
 		return downloadSteamCmd(ctx, opts, report)

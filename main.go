@@ -15,6 +15,8 @@ import (
 	"arma3modmanager/internal/config"
 	"arma3modmanager/internal/contentver"
 	"arma3modmanager/internal/database"
+	"arma3modmanager/internal/depot"
+	"arma3modmanager/internal/diskinfo"
 	"arma3modmanager/internal/handlers"
 	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/queue"
@@ -58,6 +60,18 @@ func main() {
 	// Nothing downloads yet, so whatever is in the staging folder was left by a
 	// download that the last exit cut short. It would block the next one.
 	contentver.ClearAllStaging()
+
+	// Downloads and installs ask this before they write: will the disk keep the
+	// free space set under Settings?
+	depot.SetSpaceGuard(diskinfo.NewGuard(utils.DataRoot, func() uint64 {
+		settings, err := database.GetMonitorSettings()
+		if err != nil {
+			return database.DefaultDiskReserveGB << 30
+		}
+		return uint64(settings.DiskReserveGB) << 30
+	}))
+	// Sizes of what was downloaded before sizes were recorded.
+	go contentver.BackfillSizes()
 
 	updatecheck.Default.Start()
 	appupdate.Default.Start()

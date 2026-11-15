@@ -24,6 +24,7 @@ import (
 
 	"arma3modmanager/internal/database"
 	"arma3modmanager/internal/depot"
+	"arma3modmanager/internal/diskinfo"
 	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/steam"
 )
@@ -127,6 +128,9 @@ type Manager struct {
 	stalls int
 	// clearAt is when finished items are dropped from the list.
 	clearAt time.Time
+	// noSpaceTold is set once the inbox has been told that the disk is too
+	// full, until a download goes through again.
+	noSpaceTold bool
 
 	env backend
 	// retryAfter are the pauses before a failed mod's 2nd, 3rd… try. A mod
@@ -627,10 +631,12 @@ func (m *Manager) finish(it *Item, err error) {
 		// up is over.
 		m.stalls = 0
 		m.resumeLocked()
+		m.noSpaceTold = false
 		modID := it.ID
 		announce = func() {
 			problems.Resolve(problems.KindDownloadFailed, problems.SubjectMod, modID)
 			problems.Resolve(problems.KindDownloadFailed, problems.SubjectDownloads, 0)
+			problems.Resolve(problems.KindNoSpace, problems.SubjectDownloads, 0)
 		}
 
 	case it.cancelled:
@@ -650,6 +656,28 @@ func (m *Manager) finish(it *Item, err error) {
 		it.Status, it.Percentage = StatusQueued, 0
 		it.Message = "Waiting: " + stall.reason
 		announce = m.stallLocked(stall, now)
+
+	case errors.Is(err, diskinfo.ErrNoSpace):
+		// Trying again changes nothing until someone has made room, and every
+		// mod that does not fit would say the same. The mod is shown as
+		// failed with the numbers; the inbox is told once.
+		it.Attempts++
+		it.Status, it.NextAttemptAt = StatusError, nil
+		it.Message = "Not downloaded: " + err.Error()
+		log.Printf("[QUEUE] %s (%s) not downloaded: %v", it.Name, it.WorkshopID, err)
+		m.storeLocked(it)
+		if !m.noSpaceTold {
+			m.noSpaceTold = true
+			report := problems.Report{
+				Kind:        problems.KindNoSpace,
+				Severity:    problems.SeverityWarning,
+				SubjectType: problems.SubjectDownloads,
+				Title:       "Downloads stopped: the disk is too full",
+				Detail: fmt.Sprintf("%s was not downloaded: %s. Other mods that do not fit are listed in the download queue and not reported one by one. Free some space, or lower the space to keep free under Settings, then retry them.",
+					it.Name, err.Error()),
+			}
+			announce = func() { problems.Raise(report) }
+		}
 
 	default:
 		it.Attempts++

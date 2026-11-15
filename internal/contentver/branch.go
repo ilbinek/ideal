@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"arma3modmanager/internal/database"
+	"arma3modmanager/internal/diskinfo"
 )
 
 // PrepareBranchInstall sets up the next branch generation directory for an install/update.
@@ -71,14 +72,16 @@ func FinalizeBranchInstall(branchID int, installPath string, generation int, bui
 		return fmt.Errorf("branch generation missing after install: %w", err)
 	}
 
+	size, err := diskinfo.DirSize(contentDir)
+	if err != nil {
+		log.Printf("[CONTENTVER] could not measure branch %d: %v", branchID, err)
+	}
+
+	// One step: the generation becomes current, the branch installed and up to
+	// date. In three, an exit in between left the new build live while the
+	// branch kept its old build id.
 	rel := BranchGenerationRelPath(installPath, generation)
-	if err := database.UpsertBranchGeneration(branchID, generation, rel, buildID, true); err != nil {
-		return err
-	}
-	if err := database.SetBranchInstalled(branchID, true, buildID); err != nil {
-		return err
-	}
-	if err := database.UpdateBranchChecked(branchID, false); err != nil {
+	if err := database.FinalizeBranchGeneration(branchID, generation, rel, buildID, size); err != nil {
 		return err
 	}
 	GCBranchOrphans(branchID, installPath)

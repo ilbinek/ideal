@@ -28,6 +28,9 @@ const (
 	KindGaveUp              = "gave_up"
 	KindSteamLogin          = "steam_login"
 	KindLowDisk             = "low_disk"
+	// KindNoSpace: a download was not started because it would have filled
+	// the disk. Raised once for the queue, not once per mod.
+	KindNoSpace = "no_space"
 )
 
 // What a problem is about. It decides who may see it.

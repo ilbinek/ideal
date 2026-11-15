@@ -58,13 +58,22 @@ func NewGoSteam(
 		OutDir:       outputDir,
 		MaxDownloads: maxChunkDownloads,
 		Prune:        true,
+		// Asked once the item's manifest is known and before its folder is
+		// touched: will the disk keep its reserve if this is downloaded?
+		Preflight: func(item workshop.Item, need, _ uint64) error {
+			return space.Admit(modSpaceKey(strconv.FormatUint(item.PubFileID, 10)), need)
+		},
 		OnProgress: func(p downloader.Progress) {
+			id := strconv.FormatUint(p.Item.PubFileID, 10)
+			if p.Phase == downloader.PhaseDownloading && p.TotalBytes > 0 {
+				space.Progress(modSpaceKey(id), float64(p.CompletedBytes)/float64(p.TotalBytes))
+			}
 			// How an item ended is what Download returns; only the way there
 			// is reported from here.
 			if onProgress == nil || p.Phase == downloader.PhaseCompleted || p.Phase == downloader.PhaseFailed {
 				return
 			}
-			onProgress(strconv.FormatUint(p.Item.PubFileID, 10), goSteamProgress(p))
+			onProgress(id, goSteamProgress(p))
 		},
 	})
 	if err != nil {
@@ -91,6 +100,9 @@ func (g *GoSteam) Download(ctx context.Context, workshopID string) error {
 		}
 		return err
 	}
+	// Whatever the pre-flight check held back for this item is let go when the
+	// download has ended, however it ended.
+	defer space.Release(modSpaceKey(workshopID))
 	_, err = g.d.DownloadItem(ctx, item)
 	return err
 }

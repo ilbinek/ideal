@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"arma3modmanager/internal/database"
+	"arma3modmanager/internal/diskinfo"
 	"arma3modmanager/internal/utils"
 )
 
@@ -121,11 +122,17 @@ func FinalizeModDownload(modID int, workshopID string, generation int) error {
 		return fmt.Errorf("sync addons mirror: %w", err)
 	}
 
-	rel := RelativeGenerationPath(database.ContentKindMod, workshopID, generation)
-	if err := database.UpsertModGeneration(modID, generation, rel, true); err != nil {
-		return err
+	// What the mod takes on disk, for the Mods page and the storage overview.
+	size, err := diskinfo.DirSize(genDir)
+	if err != nil {
+		log.Printf("[CONTENTVER] could not measure mod %s: %v", workshopID, err)
 	}
-	if err := database.UpdateModDownloaded(modID, true, ModLogicalPath(workshopID)); err != nil {
+
+	// The generation becomes current and the mod "downloaded" together: an
+	// exit between the two would leave new files live under a mod that still
+	// shows as missing.
+	rel := RelativeGenerationPath(database.ContentKindMod, workshopID, generation)
+	if err := database.FinalizeModGeneration(modID, generation, rel, ModLogicalPath(workshopID), size); err != nil {
 		return err
 	}
 

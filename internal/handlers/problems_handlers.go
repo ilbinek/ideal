@@ -177,18 +177,39 @@ func GetMonitorSettingsHandler(w http.ResponseWriter, r *http.Request) {
 // PutMonitorSettingsHandler saves the health-check thresholds and applies them
 // right away.
 func PutMonitorSettingsHandler(w http.ResponseWriter, r *http.Request) {
-	var body database.MonitorSettings
+	// A field that is left out keeps its value: a page from before a setting
+	// existed must not reset it to zero by saving the ones it knows.
+	var body struct {
+		LowDiskWarnGB *int `json:"lowDiskWarnGb"`
+		DiskReserveGB *int `json:"diskReserveGb"`
+	}
 	if !decodeSmallJSON(w, r, &body) {
 		return
 	}
-	if body.LowDiskWarnGB < 0 || body.LowDiskWarnGB > database.MaxLowDiskWarnGB {
+	current, err := database.GetMonitorSettings()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load settings")
+		return
+	}
+	next := *current
+	if body.LowDiskWarnGB != nil {
+		next.LowDiskWarnGB = *body.LowDiskWarnGB
+	}
+	if body.DiskReserveGB != nil {
+		next.DiskReserveGB = *body.DiskReserveGB
+	}
+	if next.LowDiskWarnGB < 0 || next.LowDiskWarnGB > database.MaxLowDiskWarnGB {
 		writeError(w, http.StatusBadRequest, "the low disk warning must be between 0 and "+strconv.Itoa(database.MaxLowDiskWarnGB)+" GB")
 		return
 	}
-	if err := database.SaveMonitorSettings(body); err != nil {
+	if next.DiskReserveGB < 0 || next.DiskReserveGB > database.MaxDiskReserveGB {
+		writeError(w, http.StatusBadRequest, "the space to keep free must be between 0 and "+strconv.Itoa(database.MaxDiskReserveGB)+" GB")
+		return
+	}
+	if err := database.SaveMonitorSettings(next); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save settings")
 		return
 	}
 	go problems.RecheckDisk()
-	writeJSON(w, http.StatusOK, body)
+	writeJSON(w, http.StatusOK, next)
 }

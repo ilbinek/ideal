@@ -212,7 +212,7 @@ func GetModsByWorkshopIDs(workshopIDs []string) (map[string]Mod, error) {
 		rows, err := db.Query(fmt.Sprintf(`
 			SELECT id, workshop_id, name, downloaded, COALESCE(local_path, ''),
 			       COALESCE(last_updated, ''), COALESCE(last_checked, ''), update_available,
-			       COALESCE(last_notified_updated, 0), COALESCE(signature_report, '')
+			       COALESCE(last_notified_updated, 0), COALESCE(signature_report, ''), COALESCE(size_bytes, 0)
 			FROM mods
 			WHERE workshop_id IN (%s)`, strings.TrimSuffix(strings.Repeat("?,", len(part)), ",")), args...)
 		if err != nil {

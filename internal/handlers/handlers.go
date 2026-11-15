@@ -49,6 +49,8 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("POST /api/problems/ack-all", apiAuth(AckAllProblemsHandler))
 	mux.HandleFunc("POST /api/problems/{id}/ack", apiAuth(AckProblemHandler))
 	mux.HandleFunc("POST /api/problems/{id}/dismiss", apiAuth(DismissProblemHandler))
+	// Free space and what the downloaded content takes; no paths.
+	mux.HandleFunc("GET /api/disk", apiAuth(GetDiskHandler))
 	mux.HandleFunc("GET /api/settings/monitor", apiFullAdmin(GetMonitorSettingsHandler))
 	mux.HandleFunc("PUT /api/settings/monitor", apiFullAdmin(PutMonitorSettingsHandler))
 
@@ -138,6 +140,7 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("PUT /api/settings/automation", apiFullAdmin(PutAutomationSettingsHandler))
 	mux.HandleFunc("GET /api/servers/{id}/status", apiServerAdmin(ServerStatusHandler))
 	mux.HandleFunc("GET /api/servers/{id}/launch", apiServerAdmin(ServerLaunchPreviewHandler))
+	mux.HandleFunc("GET /api/servers/{id}/disk", apiServerAdmin(GetServerDiskHandler))
 
 	// Server mods
 	mux.HandleFunc("GET /api/servers/{id}/mods", apiServerAdmin(GetServerModsHandler))

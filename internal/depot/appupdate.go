@@ -27,6 +27,17 @@ type AppUpdateOptions struct {
 
 // AppUpdate installs or updates a Steam app via SteamCMD, streaming progress.
 func AppUpdate(opts AppUpdateOptions, progressChan chan<- ProgressUpdate) error {
+	// SteamCMD does not say beforehand how much it will write; it may start
+	// while the disk's reserve is intact.
+	spaceKey := "branch:" + opts.InstallDir
+	if err := space.Admit(spaceKey, 0); err != nil {
+		if progressChan != nil {
+			progressChan <- ProgressUpdate{Stage: "error", Message: err.Error(), Error: err}
+		}
+		return err
+	}
+	defer space.Release(spaceKey)
+
 	exeName := opts.SteamCmdPath
 	if exeName == "" {
 		exeName = "steamcmd"
