@@ -370,17 +370,43 @@ func TestQueueIsBoundedWhileIdealIsAway(t *testing.T) {
 		FlushEvery: time.Hour, RetryMin: time.Hour, RetryMax: time.Hour,
 	})
 	t.Cleanup(c.Close)
-	for i := 0; i < 500; i++ {
-		c.Handle("up", []string{`"n"`, fmt.Sprintf("[%d]", i)}, gameBuffer)
+	status := func() (queued, dropped float64, lastErr string) {
+		t.Helper()
+		st, err := ParseArray(c.Handle("status", nil, gameBuffer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st[0] != false {
+			t.Fatalf("connected to nothing: %v", st)
+		}
+		lastErr, _ = st[3].(string)
+		return st[1].(float64), st[2].(float64), lastErr
 	}
-	status, err := ParseArray(c.Handle("status", nil, gameBuffer))
-	if err != nil {
-		t.Fatal(err)
+	report := func(n int) {
+		for i := 0; i < n; i++ {
+			c.Handle("up", []string{`"n"`, fmt.Sprintf("[%d]", i)}, gameBuffer)
+		}
 	}
-	queued, dropped := status[1].(float64), status[2].(float64)
-	// The uplink may hold one batch of its own.
-	if queued > 50 || queued+dropped < 250 || status[0] != false {
-		t.Errorf("status: %v", status)
+
+	// The sender takes one batch out of the queue, and the count of what was
+	// dropped so far with it, then fails to reach Ideal and waits to retry.
+	// When that happens among these reports is a matter of timing.
+	report(500)
+	eventually(t, "the sender to give up for now", func() bool {
+		_, _, lastErr := status()
+		return lastErr != ""
+	})
+	queued, dropped, _ := status()
+	if queued > 50 {
+		t.Fatalf("%v reports queued with a limit of 50", queued)
+	}
+
+	// From here on nothing takes from the queue, and the numbers are exact:
+	// it fills to its limit and every report beyond that costs an old one.
+	report(500)
+	after, droppedAfter, _ := status()
+	if after != 50 || droppedAfter-dropped != 500-(50-queued) {
+		t.Errorf("after 500 more: %v queued (was %v), %v dropped (was %v)", after, queued, droppedAfter, dropped)
 	}
 }
 
