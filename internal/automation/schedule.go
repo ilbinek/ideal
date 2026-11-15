@@ -236,7 +236,8 @@ func (c *Coordinator) applySchedule(id int, settings *database.AutomationSetting
 	}
 }
 
-// pruneWarned forgets warnings for restarts that have passed.
+// pruneWarned forgets warnings for restarts that have passed. For a restart
+// someone asked for, slotUnix is the time it was asked for.
 func (c *Coordinator) pruneWarned(now time.Time) {
 	for key := range c.warned {
 		if key.slotUnix < now.Unix() {
@@ -296,7 +297,7 @@ func (c *Coordinator) runPlanned(serverID int) {
 // reports whether it dealt with the result.
 func (c *Coordinator) onPlannedStopHalf(r actionResult, a *database.ServerAutomation) bool {
 	var busy *server.BusyError
-	if r.source != sourcePlanned || r.attempted || errors.As(r.err, &busy) || errors.Is(r.err, errSkipped) {
+	if (r.source != sourcePlanned && r.source != sourceRequested) || r.attempted || errors.As(r.err, &busy) || errors.Is(r.err, errSkipped) {
 		return false
 	}
 	if a.OwedStart == database.OwedPlanned {

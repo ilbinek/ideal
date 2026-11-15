@@ -188,12 +188,34 @@ func (m *Manager) ResumingStop(serverID int) bool {
 	return m.resumingStops[serverID]
 }
 
-// SetStatusDecorator registers a callback that adds to each status snapshot. It's
-// called with the manager's lock held, so it must not block or take locks.
-func (m *Manager) SetStatusDecorator(fn func(*StatusSnapshot)) {
+// AddStatusDecorator registers a callback that adds to each status snapshot.
+// Several parts of Ideal each add their own fields. A decorator is called with
+// the manager's lock held, so it must not block or take locks.
+func (m *Manager) AddStatusDecorator(fn func(*StatusSnapshot)) {
 	m.hookMu.Lock()
 	defer m.hookMu.Unlock()
-	m.statusDecorator = fn
+	// A new slice each time: Snapshot reads the old one without the lock held.
+	m.statusDecorators = append(append([]func(*StatusSnapshot){}, m.statusDecorators...), fn)
+}
+
+// SetPlayerCounter registers what can tell how many players a server has. It
+// is called with the manager's lock held and must not block or take locks.
+func (m *Manager) SetPlayerCounter(fn func(serverID int) (count int, known bool)) {
+	m.hookMu.Lock()
+	defer m.hookMu.Unlock()
+	m.playerCounter = fn
+}
+
+// PlayerCount reports how many players are connected to a server, and whether
+// that is known at all. Without the server add-on it is not.
+func (m *Manager) PlayerCount(serverID int) (count int, known bool) {
+	m.hookMu.Lock()
+	fn := m.playerCounter
+	m.hookMu.Unlock()
+	if fn == nil {
+		return 0, false
+	}
+	return fn(serverID)
 }
 
 // Broadcast pushes current status to subscribers.
@@ -356,6 +378,7 @@ func (m *Manager) launchServer(ctx context.Context, serverID int) (*launchedServ
 	if err := database.ReplaceServerPins(serverID, pins); err != nil {
 		return nil, fmt.Errorf("failed to pin content versions: %w", err)
 	}
+	RefreshDrift()
 
 	if err := ProvisionServer(serverID); err != nil {
 		_, _ = database.ClearServerPins(serverID)
@@ -689,6 +712,7 @@ func (m *Manager) removeInstance(inst *runningInstance) bool {
 func (m *Manager) markStopped(serverID int, activeRPT string) {
 	_ = database.UpdateServerStatus(serverID, database.ServerStatusStopped, 0, activeRPT)
 	ReleaseServerMemoryLimit(serverID)
+	defer RefreshDrift()
 	if pins, err := database.ClearServerPins(serverID); err == nil {
 		if len(pins) > 0 {
 			m.hookMu.Lock()

@@ -475,6 +475,64 @@ func ReplaceServerPins(serverID int, pins []ServerContentPin) error {
 	return tx.Commit()
 }
 
+// ListAllServerPins returns every pin: what each running server was started with.
+func ListAllServerPins() ([]ServerContentPin, error) {
+	rows, err := db.Query(`SELECT server_id, kind, ref_id, generation FROM server_content_pins ORDER BY server_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var pins []ServerContentPin
+	for rows.Next() {
+		var p ServerContentPin
+		if err := rows.Scan(&p.ServerID, &p.Kind, &p.RefID, &p.Generation); err != nil {
+			return nil, err
+		}
+		pins = append(pins, p)
+	}
+	return pins, rows.Err()
+}
+
+// WantedServerPins returns what a start of the server would pin right now: the
+// current generation of its branch, and of every downloaded Workshop mod that
+// is switched on in its list. It only reads; the start itself collects its pins
+// with contentver.CollectPinsForServer, by the same rules.
+func WantedServerPins(serverID int) ([]ServerContentPin, error) {
+	var pins []ServerContentPin
+	var branchID int
+	var branchGen sql.NullInt64
+	err := db.QueryRow(`
+		SELECT s.branch_id, g.generation
+		FROM servers s
+		LEFT JOIN branch_generations g ON g.branch_id = s.branch_id AND g.is_current = 1
+		WHERE s.id = ?`, serverID).Scan(&branchID, &branchGen)
+	if err != nil {
+		return nil, err
+	}
+	if branchGen.Valid {
+		pins = append(pins, ServerContentPin{ServerID: serverID, Kind: ContentKindBranch, RefID: branchID, Generation: int(branchGen.Int64)})
+	}
+
+	rows, err := db.Query(`
+		SELECT DISTINCT sm.mod_id, g.generation
+		FROM server_mods sm
+		INNER JOIN mods m ON m.id = sm.mod_id AND m.downloaded = 1
+		INNER JOIN mod_generations g ON g.mod_id = sm.mod_id AND g.is_current = 1
+		WHERE sm.server_id = ? AND COALESCE(sm.enabled, 1) = 1`, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		p := ServerContentPin{ServerID: serverID, Kind: ContentKindMod}
+		if err := rows.Scan(&p.RefID, &p.Generation); err != nil {
+			return nil, err
+		}
+		pins = append(pins, p)
+	}
+	return pins, rows.Err()
+}
+
 func ClearServerPins(serverID int) ([]ServerContentPin, error) {
 	pins, err := GetServerPins(serverID)
 	if err != nil {

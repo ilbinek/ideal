@@ -132,6 +132,11 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("POST /api/servers/{id}/stop", apiServerAdmin(StopServerHandler))
 	mux.HandleFunc("POST /api/servers/{id}/restart", apiServerAdmin(RestartServerHandler))
 	mux.HandleFunc("POST /api/servers/{id}/force-stop", apiServerAdmin(ForceStopServerHandler))
+	// A restart later: at a time with warnings, or once the server is empty.
+	mux.HandleFunc("POST /api/servers/{id}/restart-warned", apiServerAdmin(RequestRestartHandler))
+	mux.HandleFunc("DELETE /api/servers/{id}/restart-warned", apiServerAdmin(CancelRequestedRestartHandler))
+	mux.HandleFunc("POST /api/servers/{id}/restart-when-empty", apiServerAdmin(RequestRestartWhenEmptyHandler))
+	mux.HandleFunc("DELETE /api/servers/{id}/restart-when-empty", apiServerAdmin(CancelRequestedRestartHandler))
 	mux.HandleFunc("GET /api/servers/{id}/automation", apiServerAdmin(GetServerAutomationHandler))
 	mux.HandleFunc("PUT /api/servers/{id}/automation", apiServerAdmin(PutServerAutomationHandler))
 	mux.HandleFunc("POST /api/servers/{id}/automation/rcon/generate", apiServerAdmin(GenerateRConHandler))

@@ -36,6 +36,19 @@ type StatusSnapshot struct {
 	UserStopped   bool  `json:"userStopped,omitempty"`
 	NextRestartAt int64 `json:"nextRestartAt,omitempty"`
 	Paused        bool  `json:"paused,omitempty"`
+	// AdhocRestartAt is when a restart someone asked for will happen (unix
+	// seconds); RestartWhenEmpty says one is waiting for the last player to leave.
+	AdhocRestartAt   int64 `json:"adhocRestartAt,omitempty"`
+	RestartWhenEmpty bool  `json:"restartWhenEmpty,omitempty"`
+
+	// RestartNeeded is set while the server runs content that a start would no
+	// longer load: Drift says what changed.
+	RestartNeeded bool        `json:"restartNeeded,omitempty"`
+	Drift         []DriftItem `json:"drift,omitempty"`
+
+	// Players is how many players are connected, when something can tell
+	// (the server add-on). Absent means not known, which is not the same as 0.
+	Players *int `json:"players,omitempty"`
 }
 
 // AllStatusSnapshot is broadcast to SSE subscribers.
@@ -59,8 +72,9 @@ type Manager struct {
 	exitObserver func(ExitEvent)
 	lastPins     map[int]string // content each server last ran, to spot changes
 
-	statusDecorator func(*StatusSnapshot)
-	resumingStops   map[int]bool
+	statusDecorators []func(*StatusSnapshot)
+	playerCounter    func(serverID int) (count int, known bool)
+	resumingStops    map[int]bool
 
 	// Test seams; nil means the real implementation.
 	launcher        func(context.Context, int) (*launchedServer, error)
@@ -126,6 +140,7 @@ func Init() {
 	contentver.GCAllOrphans()
 	// Check .pbo/.bisign/.bikey state for mods downloaded before this was tracked.
 	go BackfillModSignatures()
+	Default.startDriftWatch()
 }
 
 // ReconcileStatuses settles orphaned DB statuses on startup. A server stays
@@ -389,7 +404,8 @@ func (m *Manager) Snapshot() AllStatusSnapshot {
 	m.ensureHCMap()
 
 	m.hookMu.Lock()
-	decorate := m.statusDecorator
+	decorators := m.statusDecorators
+	players := m.playerCounter
 	m.hookMu.Unlock()
 
 	var snaps []StatusSnapshot
@@ -446,7 +462,18 @@ func (m *Manager) Snapshot() AllStatusSnapshot {
 			}
 			snap.Headless = append(snap.Headless, hcSnap)
 		}
-		if decorate != nil {
+		if _, running := m.instances[s.ID]; running {
+			if drift := driftFor(s.ID); len(drift) > 0 {
+				snap.RestartNeeded = true
+				snap.Drift = drift
+			}
+			if players != nil {
+				if n, known := players(s.ID); known {
+					snap.Players = &n
+				}
+			}
+		}
+		for _, decorate := range decorators {
 			decorate(&snap)
 		}
 		snaps = append(snaps, snap)

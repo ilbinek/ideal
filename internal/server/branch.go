@@ -278,6 +278,8 @@ func (b *BranchInstaller) runInstall(branchID int) {
 		b.setError(fmt.Sprintf("install finished but failed to record version: %v", err))
 		return
 	}
+	// Servers running the previous build now need a restart to get this one.
+	RefreshDrift()
 	b.mu.Lock()
 	b.message = "Install complete"
 	b.percentage = 100

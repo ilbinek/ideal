@@ -36,6 +36,8 @@ const (
 	sourceRetry startSource = iota
 	sourceBoot
 	sourcePlanned
+	// sourceRequested is a restart a person asked for at a later time.
+	sourceRequested
 )
 
 type event struct {
@@ -60,7 +62,9 @@ type actionResult struct {
 	source    startSource
 	owed      string
 	attempted bool // planned restarts only: the start half ran
-	err       error
+	// note is what the history says about a requested restart.
+	note string
+	err  error
 }
 
 type warningResult struct {
@@ -82,6 +86,9 @@ type serverStatus struct {
 	gaveUp        bool
 	userStopped   bool
 	nextRestartAt int64
+	// A restart a person asked for: at this time, or once the server is empty.
+	adhocRestartAt   int64
+	restartWhenEmpty bool
 }
 
 // Coordinator carries out automation. One goroutine owns its state; anything slow
@@ -104,6 +111,9 @@ type Coordinator struct {
 	nextBootAt time.Time
 	inflight   map[int]bool
 	warned     map[warnKey]bool
+	// emptySince is when a server waiting to restart "when empty" was first
+	// seen without players.
+	emptySince map[int]time.Time
 }
 
 // Default is the process-wide coordinator.
@@ -117,8 +127,9 @@ func newCoordinator(ops serverOps, now func() time.Time) *Coordinator {
 		notify:   raiseProblem,
 		events:   make(chan event, 256),
 		retries:  make(map[int]time.Time),
-		inflight: make(map[int]bool),
-		warned:   make(map[warnKey]bool),
+		inflight:   make(map[int]bool),
+		warned:     make(map[warnKey]bool),
+		emptySince: make(map[int]time.Time),
 	}
 }
 
@@ -131,7 +142,7 @@ func (c *Coordinator) Start() {
 	server.Default.SetExitObserver(func(ev server.ExitEvent) {
 		c.post(event{exit: &ev})
 	})
-	server.Default.SetStatusDecorator(c.decorate)
+	server.Default.AddStatusDecorator(c.decorate)
 	go c.loop()
 }
 
@@ -256,6 +267,7 @@ func (c *Coordinator) step() {
 	c.fireRetries(now)
 	c.fireBoot(now, settings)
 	c.stepSchedules(now, settings, all)
+	c.stepRequested(now, settings, all)
 	c.publishView(now, settings, all)
 }
 
@@ -437,6 +449,8 @@ func (c *Coordinator) onResult(r actionResult) {
 			addEvent(r.serverID, database.EventRestarted, "after exiting unexpectedly")
 		case sourcePlanned:
 			addEvent(r.serverID, database.EventPlannedRestart, "")
+		case sourceRequested:
+			addEvent(r.serverID, database.EventPlannedRestart, r.note)
 		}
 		return
 
@@ -465,7 +479,7 @@ func (c *Coordinator) onResult(r actionResult) {
 	case sourceBoot:
 		c.notify(report{kind: problems.KindStartFailed, serverID: r.serverID,
 			title: "Server failed to start on launch", detail: r.err.Error()})
-	case sourcePlanned:
+	case sourcePlanned, sourceRequested:
 		c.notify(report{kind: problems.KindStartFailed, serverID: r.serverID,
 			title: "Server failed to come back from a planned restart", detail: r.err.Error()})
 	}
@@ -506,6 +520,7 @@ func (c *Coordinator) publishView(now time.Time, settings *database.AutomationSe
 			userStopped:   a.UserStopped,
 			nextRestartAt: nextRestartFor(now, a),
 		}
+		st.adhocRestartAt, st.restartWhenEmpty = requestedView(a)
 		if due, ok := c.retries[id]; ok {
 			st.retryAt = due.Unix()
 		}
@@ -547,6 +562,8 @@ func (c *Coordinator) decorate(snap *server.StatusSnapshot) {
 	snap.GaveUp = st.gaveUp
 	snap.UserStopped = st.userStopped
 	snap.NextRestartAt = st.nextRestartAt
+	snap.AdhocRestartAt = st.adhocRestartAt
+	snap.RestartWhenEmpty = st.restartWhenEmpty
 }
 
 // raiseProblem puts a server problem in the inbox, which also tells Discord. The

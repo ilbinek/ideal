@@ -35,6 +35,10 @@ const (
 	EventContentChanged  = "content_changed"
 	EventIdentityUnknown = "identity_unknown"
 	EventPortHeld        = "port_held"
+	// A person asked for a restart later (at a time, or once the server is
+	// empty), or called such a request off.
+	EventRestartRequested = "restart_requested"
+	EventRestartCancelled = "restart_cancelled"
 )
 
 // maxEventsPerServer caps each server's history.
@@ -61,6 +65,14 @@ type ServerAutomation struct {
 	CrashHistory []int64 `json:"-"` // unix seconds of recent failures
 	GaveUpAt     int64   `json:"gaveUpAt"`
 	LastSlotUnix int64   `json:"-"`
+
+	// A restart a person asked for, apart from the schedule. AdhocRestartAt is
+	// when it happens (unix seconds, 0 = none), with warnings to the players on
+	// the way. RestartWhenEmpty waits for the last player to leave instead.
+	// RequestedBy is who asked, for the history.
+	AdhocRestartAt   int64  `json:"adhocRestartAt"`
+	RestartWhenEmpty bool   `json:"restartWhenEmpty"`
+	RequestedBy      string `json:"-"`
 }
 
 // AutomationSettings are the global automation settings.
@@ -128,22 +140,30 @@ func migrateAutomation() error {
 			return err
 		}
 	}
-	if _, err := db.Exec(`ALTER TABLE server_events ADD COLUMN data TEXT NOT NULL DEFAULT ''`); err != nil &&
-		!strings.Contains(err.Error(), "duplicate column name") {
-		return err
+	for _, stmt := range []string{
+		`ALTER TABLE server_events ADD COLUMN data TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE server_automation ADD COLUMN adhoc_restart_at INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE server_automation ADD COLUMN restart_when_empty BOOLEAN NOT NULL DEFAULT 0`,
+		`ALTER TABLE server_automation ADD COLUMN restart_requested_by TEXT NOT NULL DEFAULT ''`,
+	} {
+		if _, err := db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return err
+		}
 	}
 	_, err := db.Exec(`INSERT OR IGNORE INTO automation_settings (id, warning_template) VALUES (1, ?)`, DefaultWarningTemplate)
 	return err
 }
 
 const automationCols = `server_id, autostart, restart_on_crash, schedule_enabled, warn_minutes,
-	restart_slots, user_stopped, owed_start, crash_history, gave_up_at, last_slot_unix`
+	restart_slots, user_stopped, owed_start, crash_history, gave_up_at, last_slot_unix,
+	adhoc_restart_at, restart_when_empty, restart_requested_by`
 
 func scanAutomation(scan func(...any) error) (*ServerAutomation, error) {
 	var a ServerAutomation
 	var warn, slots, history string
 	if err := scan(&a.ServerID, &a.Autostart, &a.RestartOnCrash, &a.ScheduleEnabled, &warn,
-		&slots, &a.UserStopped, &a.OwedStart, &history, &a.GaveUpAt, &a.LastSlotUnix); err != nil {
+		&slots, &a.UserStopped, &a.OwedStart, &history, &a.GaveUpAt, &a.LastSlotUnix,
+		&a.AdhocRestartAt, &a.RestartWhenEmpty, &a.RequestedBy); err != nil {
 		return nil, err
 	}
 	// A corrupt value shouldn't stop a server from being managed; fall back to empty.
@@ -232,18 +252,39 @@ func updateAutomationRow(serverID int, set string, args ...any) error {
 // RecordManualStart: a person wants this server up, so any earlier stop, pending
 // retry or give-up no longer applies.
 func RecordManualStart(serverID int) error {
-	return updateAutomationRow(serverID, `user_stopped = 0, owed_start = '', crash_history = '[]', gave_up_at = 0`)
+	return updateAutomationRow(serverID, `user_stopped = 0, owed_start = '', crash_history = '[]', gave_up_at = 0, `+noRequestedRestart)
 }
+
+// noRequestedRestart drops a restart someone asked for at a later time. What
+// a person does to the server by hand in the meantime takes its place.
+const noRequestedRestart = `adhoc_restart_at = 0, restart_when_empty = 0, restart_requested_by = ''`
 
 // RecordManualStop: a person wants this server down until someone starts it.
 func RecordManualStop(serverID int) error {
-	return updateAutomationRow(serverID, `user_stopped = 1, owed_start = ''`)
+	return updateAutomationRow(serverID, `user_stopped = 1, owed_start = '', `+noRequestedRestart)
 }
 
 // RecordManualRestart: a person wants this server up, and it's owed a start until
 // the restart's start half has been attempted.
 func RecordManualRestart(serverID int) error {
-	return updateAutomationRow(serverID, `user_stopped = 0, owed_start = ?, crash_history = '[]', gave_up_at = 0`, OwedManual)
+	return updateAutomationRow(serverID, `user_stopped = 0, owed_start = ?, crash_history = '[]', gave_up_at = 0, `+noRequestedRestart, OwedManual)
+}
+
+// RequestRestartAt records that a person wants the server restarted at a time.
+// It replaces a request to restart when empty.
+func RequestRestartAt(serverID int, at int64, by string) error {
+	return updateAutomationRow(serverID, `adhoc_restart_at = ?, restart_when_empty = 0, restart_requested_by = ?`, at, by)
+}
+
+// RequestRestartWhenEmpty records that a person wants the server restarted as
+// soon as nobody is on it. It replaces a request for a restart at a time.
+func RequestRestartWhenEmpty(serverID int, by string) error {
+	return updateAutomationRow(serverID, `adhoc_restart_at = 0, restart_when_empty = 1, restart_requested_by = ?`, by)
+}
+
+// ClearRequestedRestart drops whichever restart was asked for.
+func ClearRequestedRestart(serverID int) error {
+	return updateAutomationRow(serverID, noRequestedRestart)
 }
 
 // SetOwedStart records or clears a pending start.

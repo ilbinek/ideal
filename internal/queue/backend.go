@@ -23,6 +23,8 @@ func defaultBackend() backend {
 		downloaded: func(modID int) {
 			server.RescanKeysForMod(modID)
 			server.RefreshModSignature(modID)
+			// Servers running the previous download now need a restart.
+			server.RefreshDrift()
 		},
 		fetch: func(ctx context.Context, cfg *database.Config, it Item, report func(depot.ProgressUpdate)) error {
 			if cfg.Downloader == depot.DownloaderGoSteam {

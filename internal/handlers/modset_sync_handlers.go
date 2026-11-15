@@ -238,6 +238,7 @@ func SyncServerModsetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[SERVER] server %d synced with modset %q: %d added, %d removed", id, diff.ModsetName, added, removed)
+	server.RefreshDrift()
 	if err := server.ProvisionServer(id); err != nil {
 		log.Printf("[SERVER] provision after modset sync: %v", err)
 	}

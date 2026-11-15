@@ -21,6 +21,15 @@ type fakeOps struct {
 	startedAt map[int]time.Time
 	messages  []string
 	sayErr    error
+	// players and playersKnown are what PlayerCount answers.
+	players      int
+	playersKnown bool
+}
+
+func (o *fakeOps) PlayerCount(int) (int, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.players, o.playersKnown
 }
 
 func (o *fakeOps) StartSystem(id int, guard func() error) error {

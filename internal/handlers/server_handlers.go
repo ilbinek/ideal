@@ -893,6 +893,7 @@ func PutServerModsHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to update server mods")
 		return
 	}
+	server.RefreshDrift()
 	if err := server.ProvisionServer(id); err != nil {
 		log.Printf("[SERVER] provision after mod update: %v", err)
 	}
