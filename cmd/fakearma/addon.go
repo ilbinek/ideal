@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"arma3modmanager/internal/agentext"
@@ -18,9 +20,16 @@ type addon struct {
 	core *agentext.Core
 	say  func(format string, args ...any)
 
-	mission   string
-	players   int
-	frozen    bool
+	mission string
+	// players are the numbers of the pretend players who are connected.
+	players []int
+	frozen  bool
+	// password is the serverCommandPassword of the config the server was
+	// started with; server commands are only taken with it, as in the game.
+	password string
+	locked   bool
+	// quit is set when a server command asked the server to shut down.
+	quit      bool
 	ticks     int
 	rosterGen int
 	partial   string
@@ -47,7 +56,9 @@ func findAddon(serverMods []string) (dir string, ok bool) {
 	return "", false
 }
 
-func startAddon(serverMods []string, say func(string, ...any)) *addon {
+var commandPasswordLine = regexp.MustCompile(`(?im)^\s*serverCommandPassword\s*=\s*"([^"]*)"\s*;`)
+
+func startAddon(serverMods []string, config string, say func(string, ...any)) *addon {
 	dir, ok := findAddon(serverMods)
 	if !ok {
 		return nil
@@ -58,6 +69,11 @@ func startAddon(serverMods []string, say func(string, ...any)) *addon {
 		return nil
 	}
 	a := &addon{core: agentext.New(cfg), say: say}
+	if data, err := os.ReadFile(config); err == nil {
+		if m := commandPasswordLine.FindSubmatch(data); m != nil {
+			a.password = string(m[1])
+		}
+	}
 	say("[IDEAL] Agent extension %s loaded.", a.core.Handle("version", nil, gameBuffer))
 	a.up("boot", `[220,152984,"fakearma","x64"]`)
 	return a
@@ -86,16 +102,102 @@ func (a *addon) endMission() {
 	a.up("event", `["mission_end"]`)
 }
 
+// setPlayers makes players 1 to n the ones who are connected.
 func (a *addon) setPlayers(n int) {
-	for i := a.players + 1; i <= n; i++ {
-		a.up("event", fmt.Sprintf(`["connected","%s","Player %d",%d]`, uid(i), i, i+2))
-		a.say("Player Player %d connected (id=%s).", i, uid(i))
+	for i := 1; i <= n; i++ {
+		if !slices.Contains(a.players, i) {
+			a.connect(i)
+		}
 	}
-	for i := a.players; i > n; i-- {
-		a.up("event", fmt.Sprintf(`["disconnected","%s","Player %d",%d]`, uid(i), i, i+2))
-		a.say("Player Player %d disconnected.", i)
+	for _, i := range slices.Clone(a.players) {
+		if i > n {
+			a.disconnect(i)
+		}
 	}
-	a.players = n
+}
+
+func (a *addon) connect(i int) {
+	if a.locked {
+		a.say("Player Player %d was turned away: the server is locked.", i)
+		return
+	}
+	if banned, _ := os.ReadFile("ban.txt"); strings.Contains(string(banned), uid(i)) {
+		a.say("Player Player %d was turned away: banned.", i)
+		return
+	}
+	a.players = append(a.players, i)
+	slices.Sort(a.players)
+	a.up("event", fmt.Sprintf(`["connected","%s","Player %d",%d]`, uid(i), i, i+2))
+	a.say("Player Player %d connected (id=%s).", i, uid(i))
+}
+
+func (a *addon) disconnect(i int) {
+	a.players = slices.DeleteFunc(a.players, func(p int) bool { return p == i })
+	a.up("event", fmt.Sprintf(`["disconnected","%s","Player %d",%d]`, uid(i), i, i+2))
+	a.say("Player Player %d disconnected.", i)
+}
+
+// byUID returns the number of the connected player with that Steam id, or 0.
+func (a *addon) byUID(id string) int {
+	for _, i := range a.players {
+		if uid(i) == id {
+			return i
+		}
+	}
+	return 0
+}
+
+// serverCommand does what the game does with a server command given from a
+// script: nothing without the right password, and otherwise as much of the
+// command as a stand-in can.
+func (a *addon) serverCommand(password, command string) bool {
+	if a.password == "" || password != a.password {
+		a.say("Server command refused: wrong password.")
+		return false
+	}
+	verb, rest, _ := strings.Cut(command, " ")
+	rest = strings.TrimSpace(rest)
+	switch verb {
+	case "#kick":
+		if i := a.byUID(rest); i != 0 {
+			a.say("Player Player %d kicked off by the admin.", i)
+			a.disconnect(i)
+		}
+	case "#exec":
+		if id, ok := strings.CutPrefix(rest, "ban "); ok {
+			id = strings.Trim(id, `"`)
+			f, err := os.OpenFile("ban.txt", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+			if err == nil {
+				fmt.Fprintln(f, id)
+				f.Close()
+			}
+			a.say("Player id %s banned.", id)
+		}
+	case "#lock":
+		a.locked = true
+		a.say("Server locked.")
+	case "#unlock":
+		a.locked = false
+		a.say("Server unlocked.")
+	case "#restart":
+		name := a.mission
+		a.endMission()
+		a.startMission(name)
+	case "#reassign":
+		a.say("Everyone is back at the role selection.")
+	case "#missions":
+		a.endMission()
+	case "#mission":
+		name, _, _ := strings.Cut(rest, " ")
+		a.endMission()
+		a.startMission(name)
+	case "#shutdown":
+		a.say("Shutdown asked for by server command.")
+		a.quit = true
+	default:
+		a.say("Unknown server command %s", command)
+	}
+	return true
 }
 
 // tick is what the add-on's scripts do once a second while a mission runs.
@@ -104,7 +206,7 @@ func (a *addon) tick(uptime float64) {
 		return
 	}
 	a.ticks++
-	a.up("tick", fmt.Sprintf(`[%.1f,%.1f,%d,0,%d,%.1f]`, 48.0+float64(a.ticks%5), 30.0, a.players, 40+a.players*2, uptime))
+	a.up("tick", fmt.Sprintf(`[%.1f,%.1f,%d,0,%d,%.1f]`, 48.0+float64(a.ticks%5), 30.0, len(a.players), 40+len(a.players)*2, uptime))
 	if a.ticks%30 == 1 {
 		a.sendPicture()
 	}
@@ -114,8 +216,8 @@ func (a *addon) tick(uptime float64) {
 // sendPicture sends the mission and the full list of who is connected.
 func (a *addon) sendPicture() {
 	a.up("mission", fmt.Sprintf(`["%s","Altis"]`, a.mission))
-	rows := make([]string, 0, a.players)
-	for i := 1; i <= a.players; i++ {
+	rows := make([]string, 0, len(a.players))
+	for _, i := range a.players {
 		rows = append(rows, fmt.Sprintf(`["%s","Player %d",%d,false,0]`, uid(i), i, i+2))
 	}
 	a.rosterGen++
@@ -140,8 +242,27 @@ func (a *addon) poll() {
 		}
 		id, _ := cmd[0].(float64)
 		name, _ := cmd[1].(string)
+		args, _ := cmd[2].([]any)
+		word := func(i int) string {
+			if i < len(args) {
+				s, _ := args[i].(string)
+				return s
+			}
+			return ""
+		}
 		a.say("[IDEAL] command %s", name)
 		switch name {
+		case "say":
+			a.say("(chat, to everyone) %s", word(0))
+			a.up("result", fmt.Sprintf(`[%d,true,""]`, int(id)))
+		case "servercmd":
+			// The answer first, as in the game: after #shutdown there is
+			// nobody left to send it.
+			if a.serverCommand(word(0), word(1)) {
+				a.up("result", fmt.Sprintf(`[%d,true,""]`, int(id)))
+			} else {
+				a.up("result", fmt.Sprintf(`[%d,false,"refused"]`, int(id)))
+			}
 		case "ping":
 			a.up("result", fmt.Sprintf(`[%d,true,%d]`, int(id), a.ticks))
 		case "resync":

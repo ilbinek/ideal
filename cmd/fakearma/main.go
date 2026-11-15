@@ -24,6 +24,11 @@
 //	mission <name>  a mission starts
 //	freeze          the game loop stops giving signs of life; the process stays
 //	thaw            and starts again
+//
+// It also does what Ideal asks through the add-on: it writes messages to the
+// players into the RPT, and obeys the server commands #kick, #exec ban (into
+// ban.txt in its folder), #lock, #unlock, #restart, #missions, #mission and
+// #shutdown, given the serverCommandPassword of its -config file.
 package main
 
 import (
@@ -42,6 +47,7 @@ type options struct {
 	port     int
 	profiles string
 	name     string
+	config   string
 	mods     []string
 	srvMods  []string
 }
@@ -60,6 +66,8 @@ func parseArgs(args []string) options {
 			o.profiles = value
 		case "-name":
 			o.name = value
+		case "-config":
+			o.config = value
 		case "-mod":
 			o.mods = splitList(value)
 		case "-servermod":
@@ -122,7 +130,7 @@ func main() {
 	say("Host identity created.")
 	say("Game Port: %d, Steam Query Port: %d", o.port, o.port+1)
 
-	agent := startAddon(o.srvMods, say)
+	agent := startAddon(o.srvMods, o.config, say)
 	if agent != nil {
 		agent.startMission("fake_mission.Altis")
 	}
@@ -142,6 +150,12 @@ func main() {
 		}
 		if agent != nil {
 			agent.tick(time.Since(started).Seconds())
+			if agent.quit {
+				// Long enough for the answer to the command to leave.
+				time.Sleep(300 * time.Millisecond)
+				say("Shut down after %s. Bye.", time.Since(started).Round(time.Second))
+				return
+			}
 		}
 		data, err := os.ReadFile(ctl)
 		if err != nil {
