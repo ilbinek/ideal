@@ -10,15 +10,32 @@ import (
 	"time"
 )
 
+// DetailsURL is the Steam Web API route that describes Workshop items. Tests
+// point it at a local server.
+var DetailsURL = "https://api.steampowered.com/IPublishedFileService/GetDetails/v1/"
+
+// detailsPerRequest is how many items one request asks about. The ids travel
+// in the address, which servers cut off at a few kilobytes.
+const detailsPerRequest = 100
+
+// maxDetailsBody bounds an answer: a hundred items come to well under this.
+const maxDetailsBody = 8 << 20
+
+// Details is what Steam says about one Workshop item.
+type Details struct {
+	// Result is 1 when the item exists and can be seen; 9 means not found.
+	Result          int    `json:"result"`
+	PublishedFileID string `json:"publishedfileid"`
+	Title           string `json:"title"`
+	TimeUpdated     int64  `json:"time_updated"`
+	// ConsumerAppID is the game the item is for (0 when Steam does not say).
+	ConsumerAppID int `json:"consumer_appid"`
+}
+
 // SteamAPIResponse represents the response from Steam Web API
 type SteamAPIResponse struct {
 	Response struct {
-		PublishedFileDetails []struct {
-			Result          int    `json:"result"`
-			PublishedFileID string `json:"publishedfileid"`
-			Title           string `json:"title"`
-			TimeUpdated     int64  `json:"time_updated"`
-		} `json:"publishedfiledetails"`
+		PublishedFileDetails []Details `json:"publishedfiledetails"`
 	} `json:"response"`
 }
 
@@ -69,30 +86,34 @@ func GetModName(workshopID, apiKey string) (string, error) {
 	return details[0].Title, nil
 }
 
-// GetModDetails fetches details for multiple mods from Steam Web API
-func GetModDetails(workshopIDs []string, apiKey string) ([]struct {
-	Result          int    `json:"result"`
-	PublishedFileID string `json:"publishedfileid"`
-	Title           string `json:"title"`
-	TimeUpdated     int64  `json:"time_updated"`
-}, error) {
+// GetModDetails fetches details for any number of Workshop items, asking Steam
+// about a hundred at a time. It fails as a whole when one of the requests does.
+func GetModDetails(workshopIDs []string, apiKey string) ([]Details, error) {
 	if apiKey == "" {
 		return nil, fmt.Errorf("Steam API key is not configured")
 	}
 
-	// Build the API URL
-	baseURL := "https://api.steampowered.com/IPublishedFileService/GetDetails/v1/"
+	client := &http.Client{Timeout: 30 * time.Second}
+	all := make([]Details, 0, len(workshopIDs))
+	for start := 0; start < len(workshopIDs); start += detailsPerRequest {
+		end := min(start+detailsPerRequest, len(workshopIDs))
+		part, err := getDetails(client, workshopIDs[start:end], apiKey)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, part...)
+	}
+	return all, nil
+}
+
+func getDetails(client *http.Client, workshopIDs []string, apiKey string) ([]Details, error) {
 	params := url.Values{}
 	params.Add("key", apiKey)
-
 	for i, id := range workshopIDs {
 		params.Add(fmt.Sprintf("publishedfileids[%d]", i), id)
 	}
 
-	fullURL := baseURL + "?" + params.Encode()
-
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Get(fullURL)
+	resp, err := client.Get(DetailsURL + "?" + params.Encode())
 	if err != nil {
 		return nil, fmt.Errorf("failed to call Steam API: %w", withoutURL(err))
 	}
@@ -102,7 +123,7 @@ func GetModDetails(workshopIDs []string, apiKey string) ([]struct {
 		return nil, fmt.Errorf("Steam API returned status code %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDetailsBody))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read API response: %w", err)
 	}

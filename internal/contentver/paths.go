@@ -14,6 +14,22 @@ import (
 
 const modsRelDir = "mods"
 
+// ValidWorkshopID reports whether id may be used as a folder name under mods/
+// and addons/: digits and nothing else. Every route that takes an id checks it,
+// and this is the last stop before the id is joined into a path that is
+// created, linked or removed.
+func ValidWorkshopID(id string) bool {
+	if id == "" || len(id) > 20 {
+		return false
+	}
+	for _, c := range id {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // ModLogicalPath returns the stored local_path for a workshop mod (no generation).
 func ModLogicalPath(workshopID string) string {
 	return filepath.ToSlash(filepath.Join(".", modsRelDir, workshopID))

@@ -15,6 +15,9 @@ import (
 // so downloaders writing to StagingRoot()/workshopID land in the new gen.
 // Returns the generation number being written.
 func PrepareModDownload(modID int, workshopID string) (generation int, err error) {
+	if !ValidWorkshopID(workshopID) {
+		return 0, fmt.Errorf("%q is not a Workshop id", workshopID)
+	}
 	if err := EnsureModMigrated(modID, workshopID); err != nil {
 		return 0, err
 	}
@@ -120,6 +123,12 @@ func FinalizeModDownload(modID int, workshopID string, generation int) error {
 
 // RemoveAllModContent deletes every generation (disk + DB) for a mod.
 func RemoveAllModContent(modID int, workshopID string) error {
+	if !ValidWorkshopID(workshopID) {
+		// Nothing was ever written for such an id, and its "folder" could be
+		// anywhere: leave the disk alone and drop the rows.
+		log.Printf("[CONTENTVER] mod %d has the invalid Workshop id %q; removing its records only", modID, workshopID)
+		return database.DeleteAllModGenerations(modID)
+	}
 	ClearStaging(workshopID)
 	root := ModRoot(workshopID)
 	addonsRoot := filepath.Join(utils.AddonsRoot(), strings.ToLower(workshopID))
