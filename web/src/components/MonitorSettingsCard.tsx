@@ -24,16 +24,21 @@ export function MonitorSettingsCard() {
   });
 
   const [lowDiskWarnGb, setLowDiskWarnGb] = useState(10);
+  const [diskReserveGb, setDiskReserveGb] = useState(2);
 
   useEffect(() => {
-    if (data) setLowDiskWarnGb(data.lowDiskWarnGb);
+    if (data) {
+      setLowDiskWarnGb(data.lowDiskWarnGb);
+      setDiskReserveGb(data.diskReserveGb);
+    }
   }, [data]);
 
   const save = useMutation({
-    mutationFn: () => api.saveMonitorSettings({ lowDiskWarnGb }),
+    mutationFn: () => api.saveMonitorSettings({ lowDiskWarnGb, diskReserveGb }),
     onSuccess: (saved) => {
       toast.success("Problem checks saved");
       queryClient.setQueryData(["settings", "monitor"], saved);
+      queryClient.invalidateQueries({ queryKey: ["disk"] });
     },
     onError: (e) =>
       toast.error("Failed to save", e instanceof ApiError ? e.message : undefined),
@@ -61,6 +66,23 @@ export function MonitorSettingsCard() {
           />
           <p className="text-xs text-muted-foreground">
             Checked every minute on the disk that holds Ideal's data folder. 0 turns the warning off.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="monitor-disk-reserve">Space that downloads leave free (GB)</Label>
+          <Input
+            id="monitor-disk-reserve"
+            type="number"
+            min={0}
+            max={10000}
+            className="max-w-40"
+            value={diskReserveGb}
+            onChange={(e) => setDiskReserveGb(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+          />
+          <p className="text-xs text-muted-foreground">
+            A mod download or branch install that would leave less than this free is not started,
+            and says how much it needs. A full disk stops running servers from writing logs and
+            can corrupt the database. 0 turns the check off.
           </p>
         </div>
         {isError && <p className="text-xs text-destructive">Could not load these settings.</p>}

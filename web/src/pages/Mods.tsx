@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import { cn, formatDate } from "@/lib/utils";
+import { cn, formatDate, formatSize } from "@/lib/utils";
 import type { DownloadScope, Mod } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -51,7 +51,7 @@ import { QueryError } from "@/components/QueryError";
 import { SignatureBadge } from "@/components/SignatureBadge";
 
 type StatusFilter = "all" | "downloaded" | "missing" | "outdated" | "signature";
-type SortKey = "name" | "workshopId" | "status" | "lastUpdated" | "lastChecked";
+type SortKey = "name" | "workshopId" | "status" | "size" | "lastUpdated" | "lastChecked";
 type SortDir = "asc" | "desc";
 
 const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
@@ -87,6 +87,9 @@ function compareMods(a: Mod, b: Mod, key: SortKey, dir: SortDir): number {
       break;
     case "status":
       cmp = statusRank(a) - statusRank(b);
+      break;
+    case "size":
+      cmp = (a.sizeBytes || 0) - (b.sizeBytes || 0);
       break;
     case "lastUpdated":
       cmp = (a.lastUpdated || "").localeCompare(b.lastUpdated || "");
@@ -382,6 +385,7 @@ function parseSortKey(raw: string | null): SortKey {
     raw === "name" ||
     raw === "workshopId" ||
     raw === "status" ||
+    raw === "size" ||
     raw === "lastUpdated" ||
     raw === "lastChecked"
   ) {
@@ -851,6 +855,13 @@ export function Mods() {
                       onSort={toggleSort}
                     />
                     <SortableHead
+                      label="Size"
+                      sortKey="size"
+                      currentKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                    />
+                    <SortableHead
                       label="Last updated"
                       sortKey="lastUpdated"
                       currentKey={sortKey}
@@ -910,6 +921,9 @@ export function Mods() {
                       </TableCell>
                       <TableCell>
                         <StatusCell mod={mod} />
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                        {mod.downloaded && mod.sizeBytes > 0 ? formatSize(mod.sizeBytes) : "—"}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-muted-foreground">
                         {formatDate(mod.lastUpdated)}

@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LiveMetricsCard } from "./metrics";
+import { ServerDisk } from "./ServerDisk";
 
 function formatAffinityLabel(cpus: number[]): string {
   if (!cpus.length) return "Not pinned (all cores)";
@@ -510,6 +511,8 @@ export function OverviewTab({
           </div>
         </CardContent>
       </Card>
+
+      <ServerDisk serverId={serverId} />
 
       <Card>
         <CardHeader>

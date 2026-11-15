@@ -68,6 +68,18 @@ export function formatBytes(bytes: number | undefined): string {
   return `${mib.toFixed(0)} MiB`;
 }
 
+/**
+ * A size on disk the way the server writes it in its messages: binary units
+ * under their everyday names, one decimal from a gigabyte up.
+ */
+export function formatSize(bytes: number | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "—";
+  if (bytes >= 1024 ** 4) return `${(bytes / 1024 ** 4).toFixed(1)} TB`;
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 ** 2) return `${Math.floor(bytes / 1024 ** 2)} MB`;
+  return `${Math.ceil(bytes / 1024)} kB`;
+}
+
 /** Format process CPU percent (may exceed 100 on multi-core). */
 export function formatCpuPercent(pct: number | undefined): string {
   if (pct == null || !Number.isFinite(pct)) return "—";

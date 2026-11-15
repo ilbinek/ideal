@@ -22,6 +22,7 @@ import { QueryError } from "@/components/QueryError";
 import { AdminPasswordCard } from "@/components/AdminPasswordCard";
 import { AutomationSettingsCard } from "@/components/AutomationSettingsCard";
 import { MonitorSettingsCard } from "@/components/MonitorSettingsCard";
+import { StorageCard } from "@/components/StorageCard";
 import { SiteAddressCard } from "@/components/SiteAddressCard";
 import { AppUpdateCard } from "@/components/AppUpdateCard";
 
@@ -33,6 +34,7 @@ export function SettingsPage() {
       <AdminPasswordCard />
       <SiteAddressCard />
       <AutomationSettingsCard />
+      <StorageCard />
       <MonitorSettingsCard />
       <AppUpdateCard />
       <Card className="max-w-xl">

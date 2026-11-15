@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Loader2, Plus, RotateCw, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
+import { formatSize } from "@/lib/utils";
 import { useBranchInstall } from "@/hooks/useServerLogs";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -136,6 +137,7 @@ export function Branches() {
                   <TableHead>Name</TableHead>
                   <TableHead>Steam branch</TableHead>
                   <TableHead>Install path</TableHead>
+                  <TableHead>Size</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -149,6 +151,9 @@ export function Branches() {
                     </TableCell>
                     <TableCell className="max-w-[200px] truncate text-xs text-muted-foreground" title={b.installPath}>
                       {b.installPath}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                      {b.installed && b.sizeBytes > 0 ? formatSize(b.sizeBytes) : "—"}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1.5">

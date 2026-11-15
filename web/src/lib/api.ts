@@ -7,6 +7,7 @@ import type {
   CdlcCatalog,
   CPUTopology,
   BulkAddResponse,
+  DiskOverview,
   Downloader,
   DownloadScope,
   GameServer,
@@ -30,6 +31,7 @@ import type {
   SiteSettings,
   ServerEvent,
   ServerKeysResponse,
+  ServerDiskUsage,
   ServerMod,
   ServerStatusSnapshot,
   Session,
@@ -430,6 +432,10 @@ export const api = {
   ackAllProblems: () => request<{ ok: boolean }>("/api/problems/ack-all", { method: "POST" }),
   dismissProblem: (id: number) =>
     request<{ ok: boolean }>(`/api/problems/${id}/dismiss`, { method: "POST" }),
+  /** Free space on the data disk and what mods and branches take. */
+  getDisk: () => request<DiskOverview>("/api/disk"),
+  /** What a server's own folder takes on disk. */
+  getServerDisk: (id: number) => request<ServerDiskUsage>(`/api/servers/${id}/disk`),
   getMonitorSettings: () => request<MonitorSettings>("/api/settings/monitor"),
   saveMonitorSettings: (settings: MonitorSettings) =>
     request<MonitorSettings>("/api/settings/monitor", {

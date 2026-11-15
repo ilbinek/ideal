@@ -9,6 +9,8 @@ export interface Mod {
   updateAvailable: boolean;
   /** Last .pbo/.bisign/.bikey check of the current download; absent = not checked yet. */
   signature?: SignatureReport;
+  /** What the downloaded mod takes on disk; 0 when not downloaded or not measured yet. */
+  sizeBytes: number;
 }
 
 export type SignatureStatus = "ok" | "missing_key" | "unsigned" | "no_pbos" | "unknown";
@@ -253,6 +255,8 @@ export interface ArmaBranch {
   buildId: string;
   updateAvailable: boolean;
   lastChecked: string;
+  /** What the installed branch takes on disk; 0 when not installed or not measured yet. */
+  sizeBytes: number;
 }
 
 export interface BranchInstallSnapshot {
@@ -485,7 +489,8 @@ export type ProblemKind =
   | "crash"
   | "gave_up"
   | "steam_login"
-  | "low_disk";
+  | "low_disk"
+  | "no_space";
 
 /** What a problem is about; it decides where the problem links to and who sees it. */
 export type ProblemSubject = "server" | "mod" | "branch" | "steam" | "host" | "downloads" | "";
@@ -524,6 +529,30 @@ export interface ProblemsView {
 export interface MonitorSettings {
   /** Warn when the data disk has less free space than this many GB. 0 = off. */
   lowDiskWarnGb: number;
+  /** Downloads and installs leave this many GB of the data disk free. 0 = off. */
+  diskReserveGb: number;
+}
+
+/** The disk that holds Ideal's data, and what the downloaded content takes of it. */
+export interface DiskOverview {
+  freeBytes: number;
+  totalBytes: number;
+  /** What downloads and installs leave free. */
+  reserveBytes: number;
+  /** The level under which the low-disk warning is raised. */
+  warnBytes: number;
+  modsBytes: number;
+  modsCount: number;
+  branchesBytes: number;
+  branchesCount: number;
+  /** Downloaded mods and installed branches whose size is not known yet. */
+  unmeasured: number;
+}
+
+/** What a server's own folder takes, by its top-level entries, largest first. */
+export interface ServerDiskUsage {
+  totalBytes: number;
+  entries: { name: string; bytes: number; isDir: boolean }[];
 }
 
 export interface AllServersSnapshot {
