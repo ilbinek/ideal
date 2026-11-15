@@ -15,9 +15,14 @@ import {
 } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/PageHeader";
+import { QueryError } from "@/components/QueryError";
+import { useConfirm } from "@/components/ui/confirm";
+import { useToast } from "@/components/ui/toast";
 
 export function UsersPage() {
   const queryClient = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
   const users = useQuery({ queryKey: ["users"], queryFn: () => api.getUsers() });
   const servers = useQuery({ queryKey: ["servers"], queryFn: () => api.getServers() });
   const [error, setError] = useState("");
@@ -30,8 +35,9 @@ export function UsersPage() {
         canManageBranches: u.canManageBranches,
         serverIds: u.serverIds,
       }),
-    onSuccess: () => {
+    onSuccess: (_data, u) => {
       setError("");
+      toast.success("User saved", u.displayName || u.steamId);
       queryClient.invalidateQueries({ queryKey: ["users"] });
     },
     onError: (err) => {
@@ -40,9 +46,10 @@ export function UsersPage() {
   });
 
   const remove = useMutation({
-    mutationFn: (id: number) => api.deleteUser(id),
-    onSuccess: () => {
+    mutationFn: (u: AppUser) => api.deleteUser(u.id),
+    onSuccess: (_data, u) => {
       setError("");
+      toast.success("User removed", u.displayName || u.steamId);
       queryClient.invalidateQueries({ queryKey: ["users"] });
     },
     onError: (err) => {
@@ -58,8 +65,9 @@ export function UsersPage() {
       canManageBranches: boolean;
       serverIds: number[];
     }) => api.createUser(body),
-    onSuccess: () => {
+    onSuccess: (user) => {
       setError("");
+      toast.success("User added", user?.displayName || user?.steamId);
       queryClient.invalidateQueries({ queryKey: ["users"] });
     },
     onError: (err) => {
@@ -92,6 +100,13 @@ export function UsersPage() {
         <div className="flex justify-center py-12">
           <Loader2 className="size-6 animate-spin text-muted-foreground" />
         </div>
+      ) : users.isError ? (
+        <QueryError
+          what="users"
+          error={users.error}
+          onRetry={() => users.refetch()}
+          retrying={users.isFetching}
+        />
       ) : !users.data?.length ? (
         <Card>
           <CardHeader>
@@ -111,12 +126,17 @@ export function UsersPage() {
               key={user.id}
               user={user}
               servers={servers.data ?? []}
-              saving={save.isPending}
+              saving={save.isPending && save.variables?.id === user.id}
               onSave={(u) => save.mutate(u)}
-              onDelete={() => {
-                if (confirm(`Remove ${user.displayName || user.steamId}?`)) {
-                  remove.mutate(user.id);
-                }
+              onDelete={async () => {
+                const ok = await confirm({
+                  title: `Remove ${user.displayName || user.steamId}?`,
+                  description:
+                    "They are signed out and can no longer sign in with Steam until you add them again.",
+                  confirmLabel: "Remove user",
+                  destructive: true,
+                });
+                if (ok) remove.mutate(user);
               }}
             />
           ))}

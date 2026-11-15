@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Boxes,
   Download,
+  GitBranch,
   Home,
   LogOut,
   Menu,
@@ -11,6 +12,7 @@ import {
   Server,
   Settings,
   Users,
+  WifiOff,
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -19,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { CookieNotice } from "@/components/CookieNotice";
 import { UpdateBanner } from "@/components/UpdateBanner";
 import { DownloadsProvider, useDownloads } from "@/hooks/useDownloads";
+import { useLiveUpdatesLost } from "@/hooks/useEventSource";
 import { ServersProvider } from "@/hooks/useServers";
 import { permissionsOf, useSession } from "@/hooks/useSession";
 
@@ -33,6 +36,25 @@ function QueueIndicator() {
       <span>
         Downloading {snapshot.done}/{snapshot.total}
       </span>
+    </div>
+  );
+}
+
+/** Tells the user that statuses and progress on the page have stopped updating. */
+function LiveUpdatesStrip() {
+  const lost = useLiveUpdatesLost();
+  if (!lost) return null;
+  return (
+    <div role="status" className="border-b border-warning/25 bg-warning/10 px-4 py-2 sm:px-6">
+      <div className="mx-auto flex w-full max-w-7xl items-center gap-3">
+        <WifiOff className="size-4 shrink-0 text-warning" />
+        <p className="min-w-0 flex-1 text-sm">
+          <span className="font-medium">Live updates lost.</span>{" "}
+          <span className="text-muted-foreground">
+            Statuses and progress may be out of date. Reconnecting…
+          </span>
+        </p>
+      </div>
     </div>
   );
 }
@@ -81,6 +103,12 @@ function Shell() {
       label: "Mods",
       icon: Package,
       show: perms.canManageMods,
+    },
+    {
+      to: "/branches",
+      label: "Branches",
+      icon: GitBranch,
+      show: perms.canManageBranches,
     },
     {
       to: "/users",
@@ -207,6 +235,7 @@ function Shell() {
           </div>
         </header>
 
+        <LiveUpdatesStrip />
         <UpdateBanner enabled={perms.isFullAdmin} />
 
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">

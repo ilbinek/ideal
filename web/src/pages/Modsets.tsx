@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/PageHeader";
+import { QueryError } from "@/components/QueryError";
 import type { Modset } from "@/lib/types";
 
 function Checkbox({
@@ -59,10 +60,11 @@ export function Modsets() {
   const [renameValue, setRenameValue] = useState("");
   const [selectedModIds, setSelectedModIds] = useState<Set<number>>(new Set());
 
-  const { data: modsets } = useQuery({
+  const modsetsQuery = useQuery({
     queryKey: ["modsets"],
     queryFn: () => api.getModsets(),
   });
+  const modsets = modsetsQuery.data;
 
   const exclusiveMods = useQuery({
     queryKey: ["exclusive-mods", pendingDelete?.id],
@@ -191,7 +193,16 @@ export function Modsets() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {modsets && modsets.length > 0 ? (
+          {modsetsQuery.isLoading ? (
+            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+          ) : modsetsQuery.isError ? (
+            <QueryError
+              what="modsets"
+              error={modsetsQuery.error}
+              onRetry={() => modsetsQuery.refetch()}
+              retrying={modsetsQuery.isFetching}
+            />
+          ) : modsets && modsets.length > 0 ? (
             <Table>
               <TableHeader>
                 <TableRow>

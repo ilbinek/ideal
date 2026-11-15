@@ -10,10 +10,11 @@ import {
   Square,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { cn, formatDuration } from "@/lib/utils";
 import { patchServerStatus, useServers } from "@/hooks/useServers";
 import { permissionsOf, useSession } from "@/hooks/useSession";
 import { PageHeader } from "@/components/PageHeader";
+import { QueryError } from "@/components/QueryError";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -182,6 +183,13 @@ export function Servers() {
         <div className="flex justify-center py-12">
           <Loader2 className="size-6 animate-spin text-muted-foreground" />
         </div>
+      ) : servers.isError ? (
+        <QueryError
+          what="servers"
+          error={servers.error}
+          onRetry={() => servers.refetch()}
+          retrying={servers.isFetching}
+        />
       ) : !ordered.length ? (
         <Card className="border-dashed">
           <CardHeader>
@@ -292,7 +300,7 @@ export function Servers() {
                   </div>
                   <CardDescription className="font-mono text-xs">
                     {branchName(srv.branchId)} · :{srv.gamePort}
-                    {live?.uptime ? ` · ${live.uptime}s uptime` : ""}
+                    {live?.uptime ? ` · up ${formatDuration(live.uptime)}` : ""}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex gap-2 sm:pt-4">

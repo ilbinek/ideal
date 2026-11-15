@@ -46,6 +46,36 @@ export function setUnauthorizedHandler(fn: () => void) {
   unauthorizedHandler = fn;
 }
 
+/** Send the user to the login screen, for code that finds the session gone outside request(). */
+export function notifyUnauthorized() {
+  unauthorizedHandler?.();
+}
+
+/**
+ * The message of a failed response. Ideal answers with {"error": "..."}, but a
+ * proxy in front of it, or Go's own handlers, answer with plain text, and over
+ * HTTP/2 there is no status text to fall back on.
+ */
+async function errorMessage(res: Response): Promise<string> {
+  let text = "";
+  try {
+    text = await res.text();
+  } catch {
+    /* body unreadable */
+  }
+  if (text) {
+    try {
+      const body = JSON.parse(text);
+      if (typeof body?.error === "string" && body.error) return body.error;
+    } catch {
+      /* not JSON */
+    }
+    const plain = text.trim();
+    if (plain && !plain.startsWith("<") && plain.length <= 300) return plain;
+  }
+  return res.statusText || `Request failed (HTTP ${res.status})`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -58,14 +88,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!res.ok) {
-    let message = res.statusText;
-    try {
-      const body = await res.json();
-      if (body?.error) message = body.error;
-    } catch {
-      /* ignore non-JSON error bodies */
-    }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, await errorMessage(res));
   }
 
   if (res.status === 204) return undefined as T;
@@ -423,14 +446,7 @@ export const api = {
       throw new ApiError(401, "unauthorized");
     }
     if (!res.ok) {
-      let message = res.statusText;
-      try {
-        const body = await res.json();
-        if (body?.error) message = body.error;
-      } catch {
-        /* ignore */
-      }
-      throw new ApiError(res.status, message);
+      throw new ApiError(res.status, await errorMessage(res));
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -486,14 +502,7 @@ export const api = {
       throw new ApiError(401, "unauthorized");
     }
     if (!res.ok) {
-      let message = res.statusText;
-      try {
-        const body = await res.json();
-        if (body?.error) message = body.error;
-      } catch {
-        /* ignore */
-      }
-      throw new ApiError(res.status, message);
+      throw new ApiError(res.status, await errorMessage(res));
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -546,14 +555,7 @@ export const api = {
       throw new ApiError(401, "unauthorized");
     }
     if (!res.ok) {
-      let message = res.statusText;
-      try {
-        const body = await res.json();
-        if (body?.error) message = body.error;
-      } catch {
-        /* ignore */
-      }
-      throw new ApiError(res.status, message);
+      throw new ApiError(res.status, await errorMessage(res));
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

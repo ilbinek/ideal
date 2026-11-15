@@ -14,6 +14,7 @@ import { api } from "@/lib/api";
 import { cn, formatDate } from "@/lib/utils";
 import { permissionsOf, useSession } from "@/hooks/useSession";
 import { PageHeader } from "@/components/PageHeader";
+import { QueryError } from "@/components/QueryError";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -84,6 +85,23 @@ export function Dashboard() {
         title="Dashboard"
         description="Manage Arma 3 dedicated servers, Workshop mods, and modsets."
       />
+
+      {servers.isError && (
+        <QueryError
+          what="servers"
+          error={servers.error}
+          onRetry={() => servers.refetch()}
+          retrying={servers.isFetching}
+        />
+      )}
+      {modsets.isError && (
+        <QueryError
+          what="modsets"
+          error={modsets.error}
+          onRetry={() => modsets.refetch()}
+          retrying={modsets.isFetching}
+        />
+      )}
 
       <div
         className={cn(

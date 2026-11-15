@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/confirm";
+import { QueryError } from "@/components/QueryError";
 import {
   Card,
   CardContent,
@@ -31,6 +33,7 @@ import { PageHeader } from "@/components/PageHeader";
 export function Branches() {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const installSnap = useBranchInstall();
   const [newName, setNewName] = useState("");
   const [newSteamBranch, setNewSteamBranch] = useState("");
@@ -40,9 +43,13 @@ export function Branches() {
     queryFn: () => api.getBranches(),
   });
 
+  const failed = (title: string) => (err: unknown) =>
+    toast.error(title, err instanceof Error ? err.message : undefined);
+
   const install = useMutation({
     mutationFn: (id: number) => api.installBranch(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["branches"] }),
+    onError: failed("Could not start the install"),
   });
 
   // Refresh on success; toast when async install fails (e.g. Steam not logged in)
@@ -61,15 +68,21 @@ export function Branches() {
   const create = useMutation({
     mutationFn: () => api.createBranch(newName, newSteamBranch),
     onSuccess: () => {
+      toast.success("Branch added", newName);
       setNewName("");
       setNewSteamBranch("");
       queryClient.invalidateQueries({ queryKey: ["branches"] });
     },
+    onError: failed("Could not add the branch"),
   });
 
   const remove = useMutation({
-    mutationFn: (id: number) => api.deleteBranch(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["branches"] }),
+    mutationFn: (branch: { id: number; name: string }) => api.deleteBranch(branch.id),
+    onSuccess: (_data, branch) => {
+      toast.success("Branch deleted", branch.name);
+      queryClient.invalidateQueries({ queryKey: ["branches"] });
+    },
+    onError: failed("Could not delete the branch"),
   });
 
   return (
@@ -105,6 +118,17 @@ export function Branches() {
         <CardContent>
           {branches.isLoading ? (
             <Loader2 className="size-5 animate-spin" />
+          ) : branches.isError ? (
+            <QueryError
+              what="branches"
+              error={branches.error}
+              onRetry={() => branches.refetch()}
+              retrying={branches.isFetching}
+            />
+          ) : !branches.data?.length ? (
+            <p className="text-sm text-muted-foreground">
+              No branches yet. Add one below, then install it.
+            </p>
           ) : (
             <Table>
               <TableHeader>
@@ -159,14 +183,21 @@ export function Branches() {
                           size="sm"
                           variant="ghost"
                           disabled={remove.isPending}
-                          onClick={() => {
-                            if (
-                              confirm(
-                                `Delete branch "${b.name}"? This removes the database entry and deletes files at ${b.installPath}`,
-                              )
-                            ) {
-                              remove.mutate(b.id);
-                            }
+                          title="Delete branch"
+                          aria-label={`Delete branch ${b.name}`}
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: `Delete branch "${b.name}"?`,
+                              description: (
+                                <>
+                                  This removes the branch from Ideal and deletes its files at{" "}
+                                  <span className="font-mono text-xs">{b.installPath}</span>.
+                                </>
+                              ),
+                              confirmLabel: "Delete branch",
+                              destructive: true,
+                            });
+                            if (ok) remove.mutate({ id: b.id, name: b.name });
                           }}
                         >
                           <Trash2 className="size-3.5" />

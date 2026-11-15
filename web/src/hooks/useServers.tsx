@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEventSource } from "@/hooks/useEventSource";
 import type {
   AllServersSnapshot,
   GameServer,
@@ -74,19 +75,25 @@ export function ServersProvider({ children }: { children: React.ReactNode }) {
   const [snapshot, setSnapshot] = React.useState<AllServersSnapshot>(empty);
   const queryClient = useQueryClient();
 
-  React.useEffect(() => {
-    const source = new EventSource("/api/servers/stream");
-    source.onmessage = (e) => {
+  const onMessage = React.useCallback(
+    (data: string) => {
       try {
-        const snap = JSON.parse(e.data) as AllServersSnapshot;
+        const parsed = JSON.parse(data) as Partial<AllServersSnapshot> | null;
+        // With no servers the backend sends "servers": null, not an empty list.
+        const snap: AllServersSnapshot = { ...parsed, servers: parsed?.servers ?? [] };
         setSnapshot(snap);
         applySnapshotToCache(queryClient, snap);
       } catch {
-        /* ignore */
+        /* ignore malformed events */
       }
-    };
-    return () => source.close();
-  }, [queryClient]);
+    },
+    [queryClient],
+  );
+
+  useEventSource("/api/servers/stream", onMessage, {
+    // Whatever happened while the stream was down was missed, so reload the lists.
+    onReconnect: () => queryClient.invalidateQueries({ queryKey: ["servers"] }),
+  });
 
   const statusFor = React.useCallback(
     (id: number) => snapshot.servers.find((s) => s.id === id),

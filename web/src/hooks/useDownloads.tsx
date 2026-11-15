@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useEventSource } from "@/hooks/useEventSource";
 import type { QueueItem, QueueSnapshot } from "@/lib/types";
 
 interface DownloadsContextValue {
@@ -37,11 +38,11 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const lastDone = React.useRef(0);
 
-  React.useEffect(() => {
-    const source = new EventSource("/api/downloads/stream");
-    source.onmessage = (e) => {
+  const onMessage = React.useCallback(
+    (data: string) => {
       try {
-        const snap = JSON.parse(e.data) as QueueSnapshot;
+        const parsed = JSON.parse(data) as QueueSnapshot;
+        const snap: QueueSnapshot = { ...parsed, items: parsed.items ?? [] };
         setSnapshot(snap);
         // `done` resets to 0 when a fresh batch is enqueued and rises by one as
         // each mod finishes (download or error). Any increase means at least one
@@ -53,12 +54,14 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       } catch {
         /* ignore malformed events */
       }
-    };
-    source.onerror = () => {
-      // EventSource auto-reconnects; nothing to do.
-    };
-    return () => source.close();
-  }, [queryClient]);
+    },
+    [queryClient],
+  );
+
+  useEventSource("/api/downloads/stream", onMessage, {
+    // Mods may have finished while the stream was down.
+    onReconnect: () => queryClient.invalidateQueries({ queryKey: ["mods"] }),
+  });
 
   const itemFor = React.useCallback(
     (modId: number) => snapshot.items.find((i) => i.id === modId),

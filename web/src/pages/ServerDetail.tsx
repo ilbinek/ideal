@@ -21,8 +21,10 @@ import { api, ApiError } from "@/lib/api";
 import { patchServerStatus, useServers } from "@/hooks/useServers";
 import { permissionsOf, useSession } from "@/hooks/useSession";
 import { useHeadlessLogs, useServerLogs } from "@/hooks/useServerLogs";
-import { formatDate, formatBytes, formatCpuPercent, formatBytesPerSec, cpuGaugeFill, memoryGaugeFill, formatMemoryOfHost, copyText } from "@/lib/utils";
+import { formatDate, formatBytes, formatCpuPercent, formatBytesPerSec, formatDuration, cpuGaugeFill, memoryGaugeFill, formatMemoryOfHost, copyText } from "@/lib/utils";
 import { HalfCircleGauge } from "@/components/HalfCircleGauge";
+import { QueryError } from "@/components/QueryError";
+import { useConfirm } from "@/components/ui/confirm";
 import { SignatureBadge } from "@/components/SignatureBadge";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -275,6 +277,8 @@ export function ServerDetail() {
   const { data: session } = useSession();
   const perms = permissionsOf(session);
   const navigate = useNavigate();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [tab, setTab] = useState<Tab>("overview");
   const [duplicateOpen, setDuplicateOpen] = useState(false);
 
@@ -369,7 +373,13 @@ export function ServerDetail() {
   const del = useMutation({
     mutationFn: () => api.deleteServer(serverId),
     onSuccess: () => {
-      window.location.href = "/servers";
+      toast.success("Server deleted", server.data?.name);
+      queryClient.removeQueries({ queryKey: ["servers", serverId] });
+      queryClient.invalidateQueries({ queryKey: ["servers"] });
+      navigate("/servers");
+    },
+    onError: (err) => {
+      setActionError(err instanceof Error ? err.message : "Delete failed");
     },
   });
 
@@ -389,6 +399,19 @@ export function ServerDetail() {
       <div className="flex justify-center py-12">
         <Loader2 className="size-6 animate-spin" />
       </div>
+    );
+  }
+
+  // A failed request is not the same as a server that does not exist.
+  const notFound = server.error instanceof ApiError && server.error.status === 404;
+  if (server.isError && !notFound) {
+    return (
+      <QueryError
+        what="this server"
+        error={server.error}
+        onRetry={() => server.refetch()}
+        retrying={server.isFetching}
+      />
     );
   }
 
@@ -483,8 +506,17 @@ export function ServerDetail() {
               size="sm"
               variant="destructive"
               disabled={isRunning || del.isPending}
-              onClick={() => {
-                if (confirm("Delete this server and its instance folder?")) del.mutate();
+              title="Delete server"
+              aria-label="Delete server"
+              onClick={async () => {
+                const ok = await confirm({
+                  title: `Delete server "${srv.name}"?`,
+                  description:
+                    "This removes the server from Ideal and deletes its instance folder, including configs, profiles, missions and logs.",
+                  confirmLabel: "Delete server",
+                  destructive: true,
+                });
+                if (ok) del.mutate();
               }}
             >
               <Trash2 className="size-3.5" />
@@ -618,7 +650,7 @@ function LiveMetricsCard({ serverId }: { serverId: number }) {
         <CardTitle className="text-base">Process</CardTitle>
         <CardDescription>
           Live stats for PID {live.pid > 0 ? live.pid : "—"}
-          {live.uptime > 0 ? ` · ${live.uptime}s uptime` : ""}
+          {live.uptime > 0 ? ` · up ${formatDuration(live.uptime)}` : ""}
           {" · "}grey = host total · network is host-wide
         </CardDescription>
       </CardHeader>
@@ -1431,6 +1463,8 @@ function ModsTab({ serverId, isFullAdmin }: { serverId: number; isFullAdmin: boo
 
 function KeysTab({ serverId }: { serverId: number }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
   const keys = useQuery({
     queryKey: ["serverKeys", serverId],
     queryFn: () => api.getServerKeys(serverId),
@@ -1441,20 +1475,48 @@ function KeysTab({ serverId }: { serverId: number }) {
   const modKeys = keys.data?.auto ?? [];
   const customKeys = keys.data?.custom ?? [];
 
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["serverKeys", serverId] });
+  const failed = (title: string) => (err: unknown) =>
+    toast.error(title, err instanceof Error ? err.message : undefined);
+
   const rescan = useMutation({
     mutationFn: () => api.rescanServerKeys(serverId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["serverKeys", serverId] }),
+    onSuccess: () => {
+      toast.success("Keys rescanned");
+      refresh();
+    },
+    onError: failed("Rescan failed"),
   });
 
   const upload = useMutation({
     mutationFn: (file: File) => api.uploadServerKey(serverId, file),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["serverKeys", serverId] }),
+    onSuccess: (_data, file) => {
+      toast.success("Key uploaded", file.name);
+      refresh();
+    },
+    onError: failed("Upload failed"),
   });
 
   const remove = useMutation({
-    mutationFn: (keyId: number) => api.deleteServerKey(serverId, keyId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["serverKeys", serverId] }),
+    mutationFn: (key: { id: number; filename: string }) =>
+      api.deleteServerKey(serverId, key.id),
+    onSuccess: (_data, key) => {
+      toast.success("Key deleted", key.filename);
+      refresh();
+    },
+    onError: failed("Could not delete the key"),
   });
+
+  if (keys.isError) {
+    return (
+      <QueryError
+        what="keys"
+        error={keys.error}
+        onRetry={() => keys.refetch()}
+        retrying={keys.isFetching}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -1538,8 +1600,18 @@ function KeysTab({ serverId }: { serverId: number }) {
                 e.target.value = "";
               }}
             />
-            <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
-              <Upload className="size-3.5" /> Upload .bikey
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={upload.isPending}
+              onClick={() => fileRef.current?.click()}
+            >
+              {upload.isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Upload className="size-3.5" />
+              )}
+              Upload .bikey
             </Button>
             <ul className="text-sm">
               {customKeys.map((k) => (
@@ -1548,7 +1620,19 @@ function KeysTab({ serverId }: { serverId: number }) {
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => remove.mutate(k.id)}
+                    disabled={remove.isPending}
+                    title="Delete key"
+                    aria-label={`Delete ${k.filename}`}
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: `Delete ${k.filename}?`,
+                        description:
+                          "Clients whose mods are signed only with this key will be kicked once the server has restarted.",
+                        confirmLabel: "Delete key",
+                        destructive: true,
+                      });
+                      if (ok) remove.mutate({ id: k.id, filename: k.filename });
+                    }}
                   >
                     <Trash2 className="size-3.5" />
                   </Button>
@@ -1906,6 +1990,7 @@ function ServerCfgSimpleFormFields({
 
 function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const queryClient = useQueryClient();
   const { text, activePath } = useServerLogs(serverId, isRunning);
   const logRef = useRef<HTMLPreElement>(null);
@@ -2205,14 +2290,14 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
                 size="sm"
                 variant="destructive"
                 disabled={busy}
-                onClick={() => {
-                  if (
-                    !confirm(
-                      `Delete ${checked.size} log${checked.size === 1 ? "" : "s"}?`,
-                    )
-                  ) {
-                    return;
-                  }
+                onClick={async () => {
+                  const what = `${checked.size} log${checked.size === 1 ? "" : "s"}`;
+                  const ok = await confirm({
+                    title: `Delete ${what}?`,
+                    confirmLabel: `Delete ${what}`,
+                    destructive: true,
+                  });
+                  if (!ok) return;
                   setLogError("");
                   removeMany.mutate(checkedList);
                 }}
@@ -2327,10 +2412,14 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
                         active ? "Stop the server to delete the active log" : "Delete"
                       }
                       disabled={busy || active}
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        if (!confirm(`Delete ${l.name}?`)) return;
-                        remove.mutate(l.name);
+                        const ok = await confirm({
+                          title: `Delete ${l.name}?`,
+                          confirmLabel: "Delete log",
+                          destructive: true,
+                        });
+                        if (ok) remove.mutate(l.name);
                       }}
                     >
                       <Trash2 className="size-3.5" />
@@ -2384,9 +2473,13 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
                 size="sm"
                 variant="outline"
                 disabled={busy || isActiveLog(viewed)}
-                onClick={() => {
-                  if (!confirm(`Delete ${viewed}?`)) return;
-                  remove.mutate(viewed);
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: `Delete ${viewed}?`,
+                    confirmLabel: "Delete log",
+                    destructive: true,
+                  });
+                  if (ok) remove.mutate(viewed);
                 }}
               >
                 <Trash2 className="size-3.5" />
@@ -2440,6 +2533,7 @@ function MissionsTab({
   srv: GameServer;
 }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const queryClient = useQueryClient();
   const missions = useQuery({
     queryKey: ["missions", serverId],
@@ -2796,15 +2890,14 @@ function MissionsTab({
                 size="sm"
                 variant="destructive"
                 disabled={busy}
-                onClick={() => {
-                  if (
-                    !confirm(
-                      `Delete ${selected.size} mission${selected.size === 1 ? "" : "s"}?`,
-                    )
-                  ) {
-                    return;
-                  }
-                  removeMany.mutate(selectedList);
+                onClick={async () => {
+                  const what = `${selected.size} mission${selected.size === 1 ? "" : "s"}`;
+                  const ok = await confirm({
+                    title: `Delete ${what}?`,
+                    confirmLabel: `Delete ${what}`,
+                    destructive: true,
+                  });
+                  if (ok) removeMany.mutate(selectedList);
                 }}
               >
                 {removeMany.isPending ? (
@@ -2881,8 +2974,13 @@ function MissionsTab({
                           size="sm"
                           variant="ghost"
                           disabled={busy}
-                          onClick={() => {
-                            if (confirm(`Delete ${m.name}?`)) remove.mutate(m.name);
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: `Delete ${m.name}?`,
+                              confirmLabel: "Delete mission",
+                              destructive: true,
+                            });
+                            if (ok) remove.mutate(m.name);
                           }}
                           aria-label={`Delete ${m.name}`}
                         >
@@ -3182,6 +3280,7 @@ function HeadlessLogsPanel({
   isRunning: boolean;
 }) {
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const { text, activePath } = useHeadlessLogs(serverId, slot, isRunning);
   const logRef = useRef<HTMLPreElement>(null);
   const [autoScroll, setAutoScroll] = useState(true);
@@ -3389,10 +3488,14 @@ function HeadlessLogsPanel({
                           : "Delete"
                       }
                       disabled={remove.isPending || !!isActiveLive}
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        if (!confirm(`Delete ${l.name}?`)) return;
-                        remove.mutate(l.name);
+                        const ok = await confirm({
+                          title: `Delete ${l.name}?`,
+                          confirmLabel: "Delete log",
+                          destructive: true,
+                        });
+                        if (ok) remove.mutate(l.name);
                       }}
                     >
                       <Trash2 className="size-3.5" />

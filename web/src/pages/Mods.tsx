@@ -47,6 +47,7 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { useDownloads } from "@/hooks/useDownloads";
 import { PageHeader } from "@/components/PageHeader";
+import { QueryError } from "@/components/QueryError";
 import { SignatureBadge } from "@/components/SignatureBadge";
 
 type StatusFilter = "all" | "downloaded" | "missing" | "outdated" | "signature";
@@ -475,10 +476,11 @@ export function Mods() {
 
   const { snapshot } = useDownloads();
   const { data: modsets } = useQuery({ queryKey: ["modsets"], queryFn: () => api.getModsets() });
-  const { data: mods, isLoading } = useQuery({
+  const modsQuery = useQuery({
     queryKey: ["mods", modset ?? null],
     queryFn: () => api.getMods(modset),
   });
+  const { data: mods, isLoading } = modsQuery;
 
   const selectedIds = useMemo(() => [...selected], [selected]);
   const bulkUsage = useQuery({
@@ -526,6 +528,7 @@ export function Mods() {
       downloaded: list.filter((m) => m.downloaded).length,
       missing: list.filter((m) => !m.downloaded).length,
       outdated: list.filter((m) => m.updateAvailable).length,
+      pending: list.filter((m) => !m.downloaded || m.updateAvailable).length,
       signature: list.filter(hasSignatureIssue).length,
     };
   }, [mods]);
@@ -611,8 +614,14 @@ export function Mods() {
   const enqueue = useMutation({
     mutationFn: (scope: DownloadScope) => api.enqueue(scope, modset),
     onSuccess: (res, scope) => {
-      if (res.enqueued === 0) toast.success("Nothing to download", `No ${scope} mods.`);
-      else toast.success(`Queued ${res.enqueued} mod(s)`);
+      if (res.enqueued === 0) {
+        const why: Record<DownloadScope, string> = {
+          all: "Every mod is downloaded and up to date.",
+          outdated: "No mods have an update waiting.",
+          missing: "No mods are missing.",
+        };
+        toast.success("Nothing to download", why[scope]);
+      } else toast.success(`Queued ${res.enqueued} mod(s)`);
     },
     onError: (e) =>
       toast.error("Failed to queue", e instanceof ApiError ? e.message : undefined),
@@ -716,8 +725,12 @@ export function Mods() {
 
       <Card>
         <CardContent className="flex flex-wrap items-center gap-2 p-4 sm:p-5">
-          <Button onClick={() => enqueue.mutate("all")} disabled={enqueue.isPending}>
-            <Download className="size-4" /> Download all
+          <Button
+            onClick={() => enqueue.mutate("all")}
+            disabled={enqueue.isPending || counts.pending === 0}
+            title="Queues every mod that is not downloaded yet or has an update waiting"
+          >
+            <Download className="size-4" /> Download missing and outdated ({counts.pending})
           </Button>
           <Button
             variant="outline"
@@ -874,6 +887,14 @@ export function Mods() {
             <div className="flex items-center justify-center p-10 text-muted-foreground">
               <Loader2 className="size-5 animate-spin" />
             </div>
+          ) : modsQuery.isError ? (
+            <QueryError
+              className="m-4"
+              what="mods"
+              error={modsQuery.error}
+              onRetry={() => modsQuery.refetch()}
+              retrying={modsQuery.isFetching}
+            />
           ) : hasMods ? (
             visibleMods.length > 0 ? (
               <Table>
