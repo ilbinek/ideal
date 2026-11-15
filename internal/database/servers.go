@@ -189,6 +189,9 @@ func migrateServerColumns() error {
 			return err
 		}
 	}
+	if err := tagServerModSources(); err != nil {
+		return err
+	}
 	return backfillServerSortOrder()
 }
 
@@ -849,14 +852,7 @@ func ReplaceServerMods(serverID int, mods []ServerMod) error {
 		if m.ModID != nil {
 			modID = *m.ModID
 		}
-		source := m.Source
-		if source == "" || source == "local_root" {
-			if m.ModID == nil && m.CustomPath != "" {
-				source = ServerModSourceCustom
-			} else {
-				source = ""
-			}
-		}
+		source := normalizeServerModSource(m)
 		enabled := 0
 		if m.Enabled {
 			enabled = 1
@@ -907,6 +903,7 @@ func SeedServerModsFromModset(serverID, modsetID int) error {
 			Label:       m.Name,
 			IsServerMod: false,
 			Enabled:     true,
+			Source:      ServerModSourceModset,
 			SortOrder:   len(preserved) + i,
 		}
 		if prev, ok := prevFlags[modID]; ok {

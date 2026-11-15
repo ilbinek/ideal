@@ -80,6 +80,36 @@ func DeleteBranchHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "branch not found")
 		return
 	}
+	// Everything that can refuse is asked before anything is removed.
+	if n, err := database.CountServersOnBranch(id); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete branch")
+		return
+	} else if n > 0 {
+		writeError(w, http.StatusConflict, fmt.Sprintf("branch is used by %d server(s)", n))
+		return
+	}
+	// A server moved to another branch while running still runs from this one.
+	running, err := database.ServersPinning(database.ContentKindBranch, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete branch")
+		return
+	}
+	if len(running) > 0 {
+		writeError(w, http.StatusConflict, fmt.Sprintf("%s is still run by a server that was started from it (%s). Stop it first.", branch.Name, serverNames(running)))
+		return
+	}
+	if snap := server.BranchInstallerDefault.Snapshot(); snap.Installing && snap.BranchID == id {
+		writeError(w, http.StatusConflict, branch.Name+" is being installed. Wait until that has finished.")
+		return
+	}
+	// Files first: when they cannot be removed the branch stays listed, instead
+	// of leaving a folder that nothing knows about any more.
+	if err := os.RemoveAll(branch.InstallPath); err != nil {
+		log.Printf("[BRANCH] failed to remove install dir %s: %v", branch.InstallPath, err)
+		writeError(w, http.StatusInternalServerError, "the branch's files could not be removed, so it was kept: "+err.Error())
+		return
+	}
+	_ = contentver.RemoveAllBranchContent(id)
 	if err := database.DeleteBranch(id); err != nil {
 		if strings.Contains(err.Error(), "used by") {
 			writeError(w, http.StatusConflict, err.Error())
@@ -87,10 +117,6 @@ func DeleteBranchHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusInternalServerError, "failed to delete branch")
 		return
-	}
-	_ = contentver.RemoveAllBranchContent(id)
-	if err := os.RemoveAll(branch.InstallPath); err != nil {
-		log.Printf("[BRANCH] failed to remove install dir %s: %v", branch.InstallPath, err)
 	}
 	problems.Forget(problems.SubjectBranch, id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -796,9 +822,15 @@ func PutServerModsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	storedPaths := make(map[string]bool, len(existing))
+	// Where each Workshop mod on the list came from. The page does not decide
+	// that: a mod keeps the source it has, and one that is new was added by hand.
+	storedSource := make(map[int]string, len(existing))
 	for _, m := range existing {
 		if m.CustomPath != "" {
 			storedPaths[m.CustomPath] = true
+		}
+		if m.ModID != nil {
+			storedSource[*m.ModID] = m.Source
 		}
 	}
 	p := auth.FromContext(r.Context())
@@ -817,12 +849,11 @@ func PutServerModsHandler(w http.ResponseWriter, r *http.Request) {
 		if item.Enabled != nil {
 			enabled = *item.Enabled
 		}
-		source := item.Source
-		if source == "" || source == "local_root" {
-			if item.ModID == nil && item.CustomPath != "" {
-				source = database.ServerModSourceCustom
-			} else {
-				source = ""
+		source := database.ServerModSourceCustom
+		if item.ModID != nil {
+			source = database.ServerModSourceManual
+			if storedSource[*item.ModID] == database.ServerModSourceModset {
+				source = database.ServerModSourceModset
 			}
 		}
 		// A path already on this server is kept exactly as stored and is not

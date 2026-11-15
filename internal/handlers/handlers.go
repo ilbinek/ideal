@@ -137,6 +137,8 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("GET /api/servers/{id}/mods", apiServerAdmin(GetServerModsHandler))
 	mux.HandleFunc("PUT /api/servers/{id}/mods", apiServerAdmin(PutServerModsHandler))
 	mux.HandleFunc("GET /api/servers/{id}/mods/signatures", apiServerAdmin(GetServerModSignaturesHandler))
+	mux.HandleFunc("GET /api/servers/{id}/mods/modset-diff", apiServerAdmin(GetServerModsetDiffHandler))
+	mux.HandleFunc("POST /api/servers/{id}/mods/sync-modset", apiServerAdmin(SyncServerModsetHandler))
 	// Scanning a host folder for mods lists what is on the host, and its results
 	// are custom mod paths, which only a full admin may add.
 	mux.HandleFunc("POST /api/localmods/discover", apiFullAdmin(DiscoverLocalModsHandler))

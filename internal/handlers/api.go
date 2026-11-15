@@ -378,10 +378,23 @@ func DeleteModsetAPIHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		// Look at all of them before deleting any: one mod in use must not
+		// leave the others deleted and the modset still there.
+		for _, modID := range body.DeleteModIDs {
+			mod, err := database.GetMod(modID)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to read the selected mods")
+				return
+			}
+			if err := modDeleteBlocker(mod); err != nil {
+				writeDeleteError(w, err, "mod")
+				return
+			}
+		}
 		for _, modID := range body.DeleteModIDs {
 			if err := deleteModFilesAndRecord(modID); err != nil {
 				log.Printf("[ERROR] Failed to delete exclusive mod %d: %v", modID, err)
-				writeError(w, http.StatusInternalServerError, "failed to delete selected mods")
+				writeDeleteError(w, err, "mod")
 				return
 			}
 		}
@@ -547,15 +560,52 @@ func AddModAPIHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"workshopId": body.WorkshopID, "name": modName})
 }
 
+// busyError says why something cannot be deleted right now. Its text is meant
+// for the person who asked.
+type busyError struct{ msg string }
+
+func (e *busyError) Error() string { return e.msg }
+
+func serverNames(servers []database.ServerRef) string {
+	names := make([]string, len(servers))
+	for i, s := range servers {
+		names[i] = s.Name
+	}
+	return strings.Join(names, ", ")
+}
+
+// modDeleteBlocker returns a busyError when a mod's files are in use: a
+// running server was started from them, or the queue is writing them.
+func modDeleteBlocker(mod *database.Mod) error {
+	running, err := database.ServersPinning(database.ContentKindMod, mod.ID)
+	if err != nil {
+		return err
+	}
+	if len(running) > 0 {
+		return &busyError{fmt.Sprintf("%s is loaded by a running server (%s). Stop it first.", mod.Name, serverNames(running))}
+	}
+	if queue.Default.IsPending(mod.ID) {
+		return &busyError{fmt.Sprintf("%s is being downloaded. Wait until that has finished.", mod.Name)}
+	}
+	return nil
+}
+
+// deleteModFilesAndRecord removes a mod's files and then its records. It
+// refuses while the files are in use, and keeps the records when the files
+// could not be removed, so the mod stays visible and can be deleted again.
 func deleteModFilesAndRecord(id int) error {
 	mod, err := database.GetMod(id)
 	if err != nil {
 		return err
 	}
+	if err := modDeleteBlocker(mod); err != nil {
+		return err
+	}
 
 	if mod.WorkshopID != "" {
 		if err := contentver.RemoveAllModContent(id, mod.WorkshopID); err != nil {
-			log.Printf("[ERROR] Failed to remove mod generations: %v", err)
+			log.Printf("[ERROR] Failed to remove the files of mod %d: %v", id, err)
+			return fmt.Errorf("the files of %s could not be removed, so it was kept: %w", mod.Name, err)
 		}
 	} else if mod.LocalPath != "" {
 		if err := utils.RemoveModFromAddons(mod.LocalPath); err != nil {
@@ -581,10 +631,24 @@ func DeleteModAPIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := deleteModFilesAndRecord(id); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to delete mod")
+		writeDeleteError(w, err, "mod")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// writeDeleteError answers a failed delete: 409 with the reason when the thing
+// is in use, 404 when it is gone already, else 500 with what went wrong.
+func writeDeleteError(w http.ResponseWriter, err error, what string) {
+	var busy *busyError
+	switch {
+	case errors.As(err, &busy):
+		writeError(w, http.StatusConflict, busy.msg)
+	case errors.Is(err, sql.ErrNoRows):
+		writeError(w, http.StatusNotFound, what+" not found")
+	default:
+		writeError(w, http.StatusInternalServerError, "failed to delete "+what+": "+err.Error())
+	}
 }
 
 func BulkDeleteModsHandler(w http.ResponseWriter, r *http.Request) {
@@ -601,19 +665,22 @@ func BulkDeleteModsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	deleted := 0
-	var failed []int
+	failed := []int{}
+	// Why each one failed, by mod id, in words for the person who asked.
+	reasons := map[string]string{}
 	for _, id := range body.IDs {
 		if err := deleteModFilesAndRecord(id); err != nil {
-			log.Printf("[ERROR] Bulk delete failed for mod %d: %v", id, err)
+			var busy *busyError
+			if !errors.As(err, &busy) {
+				log.Printf("[ERROR] Bulk delete failed for mod %d: %v", id, err)
+			}
 			failed = append(failed, id)
+			reasons[strconv.Itoa(id)] = err.Error()
 			continue
 		}
 		deleted++
 	}
-	if failed == nil {
-		failed = []int{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted, "failed": failed})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted, "failed": failed, "reasons": reasons})
 }
 
 func RemoveModFromModsetAPIHandler(w http.ResponseWriter, r *http.Request) {

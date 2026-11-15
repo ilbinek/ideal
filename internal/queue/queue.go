@@ -109,6 +109,13 @@ func (m *Manager) Enqueue(mods []database.Mod) int {
 	return added
 }
 
+// IsPending reports whether a mod is waiting in the queue or being downloaded.
+func (m *Manager) IsPending(modID int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.hasPendingLocked(modID)
+}
+
 func (m *Manager) hasPendingLocked(id int) bool {
 	for _, it := range m.items {
 		if it.ID == id && (it.Status == StatusQueued || it.Status == StatusDownloading) {

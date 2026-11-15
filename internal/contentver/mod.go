@@ -132,11 +132,13 @@ func RemoveAllModContent(modID int, workshopID string) error {
 	ClearStaging(workshopID)
 	root := ModRoot(workshopID)
 	addonsRoot := filepath.Join(utils.AddonsRoot(), strings.ToLower(workshopID))
-	if err := os.RemoveAll(root); err != nil {
-		log.Printf("[CONTENTVER] failed to remove mod root %s: %v", root, err)
-	}
+	// The records go only when the files are gone. Start-up cleaning walks
+	// records, so a folder without one would stay on the disk for good.
 	if err := os.RemoveAll(addonsRoot); err != nil {
-		log.Printf("[CONTENTVER] failed to remove addons root %s: %v", addonsRoot, err)
+		return fmt.Errorf("remove %s: %w", addonsRoot, err)
+	}
+	if err := os.RemoveAll(root); err != nil {
+		return fmt.Errorf("remove %s: %w", root, err)
 	}
 	return database.DeleteAllModGenerations(modID)
 }
