@@ -17,6 +17,7 @@ The frontend was built quickly for functionality over polish. Contributions that
 - **Branches** — install Arma 3 dedicated server builds (built-in gosteam by default, or SteamCMD)
 - **Servers** — create instances, assign mods, edit config/profiles, upload missions, start/stop/restart, live logs
 - **Automation** — start servers when Ideal launches, restart them after unexpected exits, and restart them on a schedule with player warnings
+- **Problems** — one inbox for what went wrong (failed downloads and installs, servers that would not start or exited, an expired Steam login, low disk space), also sent to Discord
 - **Docker isolation (Linux)** — optional global setting to run each server in a local Docker container with host networking and Docker-enforced CPU/RAM limits
 - **Mods** — download from Steam Workshop (built-in gosteam, DepotDownloader, or SteamCMD), update checks, download queue
 - **Modsets** — import Arma 3 Launcher HTML presets
@@ -232,7 +233,7 @@ Each server's **Automation** tab has three independent settings. Server admins c
 
 **Stopping a server on purpose keeps it off**, including across Ideal restarts, until someone starts it again. The same goes for a server Ideal gave up on.
 
-Automatic starts use the newest downloaded mods and branch files, just like a manual restart, and the server's **History** notes when that changed anything. History also records starts, stops, exits and skipped restarts. If a Discord webhook is set, you're told about unexpected exits, giving up, and failed launch or planned starts.
+Automatic starts use the newest downloaded mods and branch files, just like a manual restart, and the server's **History** notes when that changed anything. History also records starts, stops, exits and skipped restarts. Unexpected exits, giving up and failed starts also land on the [Problems](#problems) page, and in Discord if a webhook is set.
 
 Ideal only notices a server has gone when its process exits, so a frozen server isn't restarted.
 
@@ -241,6 +242,27 @@ Ideal only notices a server has gone when its process exits, so a frozen server 
 1. **BattlEye RCON** `#shutdown`, waiting up to 45s. This needs BattlEye on and RCON set up: the Automation tab reads the password and port from the server's BattlEye config, and **Generate RCON settings** adds any that are missing without changing existing values. Generated settings take effect the next time the server starts. RCON is also what lets players be warned before a planned restart, using the offsets you set; without it they get no warning.
 2. **Asking the OS to close it**, waiting up to 30s: closing its window on Windows, or a signal on Linux and Docker.
 3. **A hard kill**.
+
+### Problems
+
+The bell in the header opens **Problems**: what went wrong and has not been dealt with yet. The number on the bell counts the problems nobody has acknowledged.
+
+| Problem | Raised when | Goes away when |
+|---------|-------------|----------------|
+| **Mod download failed** | A mod fails to download or to be put in place. | That mod downloads successfully, or you dismiss it. |
+| **Mod downloads failed** | The queue could not start a batch at all, for example because the downloader is not set up. | A later batch runs, or you dismiss it. |
+| **Branch install failed** | A branch install or update fails. | That branch installs successfully, or you dismiss it. |
+| **Server failed to start** | A start fails, whether you clicked Start or Ideal started it. | The server next starts, or you dismiss it. |
+| **Server exited unexpectedly** | A server exits without being asked to through Ideal. | You dismiss it. |
+| **Gave up restarting server** | Ideal stopped retrying after 5 failures in 15 minutes. | The server next starts, or you dismiss it. |
+| **Steam login needed** | A download or install needs the Steam login and there is none, or the saved one stopped working. | A Steam session works again. |
+| **Disk space is running low** | The disk that holds Ideal's data folder has less free space than the level in **Settings → Problem checks** (10 GB by default; 0 turns the check off). | Free space is back about a tenth above that level. |
+
+- **Repeats fold into one entry** with a count. A repeat of something you had acknowledged counts as new again.
+- **Acknowledge** marks a problem as seen; it stays listed until it is resolved. **Dismiss** removes it. *Steam login needed* and *Disk space is running low* cannot be dismissed, because they would only come back at the next check: they close by themselves once fixed.
+- **Show resolved** lists what was resolved in the last 30 days, and by whom.
+- **Who sees what:** server problems are shown to whoever may manage that server, mod and download problems to the mods role, branch problems to the branches role. The Steam login and disk space are shown to full admins.
+- **Discord:** with a webhook set in Settings, every new problem is sent there too. Something that happens (an exit, a failed download) is sent each time; a state that lasts (no Steam login, low disk) is sent once when it begins. Mod and branch update notices are sent as before.
 
 ### 3. Mods and modsets
 
