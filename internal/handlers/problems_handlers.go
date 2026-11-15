@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -166,12 +167,33 @@ func DismissProblemHandler(w http.ResponseWriter, r *http.Request) {
 
 // GetMonitorSettingsHandler returns the thresholds of Ideal's own health checks.
 func GetMonitorSettingsHandler(w http.ResponseWriter, r *http.Request) {
-	settings, err := database.GetMonitorSettings()
+	view, err := loadMonitorView()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load settings")
 		return
 	}
-	writeJSON(w, http.StatusOK, settings)
+	writeJSON(w, http.StatusOK, view)
+}
+
+// monitorView is every threshold of Ideal's own checks in one place. They are
+// stored where each belongs; the page shows them together.
+type monitorView struct {
+	database.MonitorSettings
+	// FrozenAfterSec is how long a server in a mission may go without a sign
+	// of its game loop before it is marked as frozen.
+	FrozenAfterSec int `json:"frozenAfterSec"`
+}
+
+func loadMonitorView() (*monitorView, error) {
+	settings, err := database.GetMonitorSettings()
+	if err != nil {
+		return nil, err
+	}
+	agentSettings, err := database.GetAgentSettings()
+	if err != nil {
+		return nil, err
+	}
+	return &monitorView{MonitorSettings: *settings, FrozenAfterSec: agentSettings.FrozenAfterSec}, nil
 }
 
 // PutMonitorSettingsHandler saves the health-check thresholds and applies them
@@ -180,8 +202,9 @@ func PutMonitorSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	// A field that is left out keeps its value: a page from before a setting
 	// existed must not reset it to zero by saving the ones it knows.
 	var body struct {
-		LowDiskWarnGB *int `json:"lowDiskWarnGb"`
-		DiskReserveGB *int `json:"diskReserveGb"`
+		LowDiskWarnGB  *int `json:"lowDiskWarnGb"`
+		DiskReserveGB  *int `json:"diskReserveGb"`
+		FrozenAfterSec *int `json:"frozenAfterSec"`
 	}
 	if !decodeSmallJSON(w, r, &body) {
 		return
@@ -206,10 +229,28 @@ func PutMonitorSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "the space to keep free must be between 0 and "+strconv.Itoa(database.MaxDiskReserveGB)+" GB")
 		return
 	}
+	if body.FrozenAfterSec != nil {
+		if *body.FrozenAfterSec < database.MinFrozenAfterSec || *body.FrozenAfterSec > database.MaxFrozenAfterSec {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("the time before a server counts as frozen must be between %d and %d seconds",
+				database.MinFrozenAfterSec, database.MaxFrozenAfterSec))
+			return
+		}
+	}
 	if err := database.SaveMonitorSettings(next); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save settings")
 		return
 	}
+	if body.FrozenAfterSec != nil {
+		if err := database.SetAgentFrozenAfter(*body.FrozenAfterSec); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save settings")
+			return
+		}
+	}
 	go problems.RecheckDisk()
-	writeJSON(w, http.StatusOK, next)
+	view, err := loadMonitorView()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load settings")
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
 }

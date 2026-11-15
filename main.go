@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"arma3modmanager/internal/agent"
 	"arma3modmanager/internal/applog"
 	"arma3modmanager/internal/appupdate"
 	"arma3modmanager/internal/auth"
@@ -146,6 +147,12 @@ func main() {
 			"  the demonstrated exploit. Ideal itself is built with MPTCP disabled (godebug multipathtcp=0).")
 	}
 
+	// The server add-on's side of Ideal: before automation starts anything, so
+	// that every server it starts gets its add-on, and after the servers still
+	// running from before were taken up again, so that theirs can reconnect.
+	if err := agent.Default.Start(); err != nil {
+		log.Printf("[AGENT] the server add-on is off for this run: %v", err)
+	}
 	go server.CheckAdminPasswords()
 
 	// Last, so nothing is started by a run that's about to exit over bad settings.

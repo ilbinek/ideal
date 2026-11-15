@@ -986,6 +986,12 @@ func DuplicateServer(srcID int, name, slug string, gamePort, steamPort int, mapK
 		SELECT user_id, ? FROM server_admins WHERE server_id = ?`, newID, srcID); err != nil {
 		return 0, err
 	}
+	// A copy keeps the original's choice about the server add-on.
+	if _, err := tx.Exec(`
+		UPDATE servers SET agent_enabled = (SELECT COALESCE(agent_enabled, 1) FROM servers WHERE id = ?)
+		WHERE id = ?`, srcID, newID); err != nil {
+		return 0, err
+	}
 	// Carry over the schedule, but leave everything switched off: a copy is usually
 	// for testing, and shouldn't start or restart itself until someone says so. Its
 	// runtime state starts clean, since none of the source's history applies to it.

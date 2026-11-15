@@ -159,6 +159,9 @@ func migrate() error {
 	if err := migrateDownloadQueue(); err != nil {
 		return err
 	}
+	if err := migrateAgent(); err != nil {
+		return err
+	}
 	return migrateUsers()
 }
 
