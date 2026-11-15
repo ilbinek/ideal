@@ -14,6 +14,16 @@
 //	exit <code>     leave with that exit code
 //	crash           write a crash dump stand-in and leave with code 0xC0000005
 //	log <text>      write a line to the RPT
+//
+// When Ideal has put its server add-on into one of the -serverMod folders,
+// fakearma also plays the add-on's part (see addon.go): it reports to Ideal as
+// a server with a running mission would. More verbs steer that:
+//
+//	players <n>     that many pretend players are connected
+//	endmission      the mission ends; the server idles
+//	mission <name>  a mission starts
+//	freeze          the game loop stops giving signs of life; the process stays
+//	thaw            and starts again
 package main
 
 import (
@@ -112,6 +122,11 @@ func main() {
 	say("Host identity created.")
 	say("Game Port: %d, Steam Query Port: %d", o.port, o.port+1)
 
+	agent := startAddon(o.srvMods, say)
+	if agent != nil {
+		agent.startMission("fake_mission.Altis")
+	}
+
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 
@@ -124,6 +139,9 @@ func main() {
 			say("Shutdown asked for after %s. Bye.", time.Since(started).Round(time.Second))
 			return
 		case <-tick.C:
+		}
+		if agent != nil {
+			agent.tick(time.Since(started).Seconds())
 		}
 		data, err := os.ReadFile(ctl)
 		if err != nil {
@@ -144,6 +162,24 @@ func main() {
 			os.Exit(0xC0000005)
 		case "log":
 			say("%s", rest)
+		}
+		if agent == nil {
+			continue
+		}
+		switch verb {
+		case "players":
+			n, _ := strconv.Atoi(strings.TrimSpace(rest))
+			agent.setPlayers(max(n, 0))
+		case "endmission":
+			agent.endMission()
+		case "mission":
+			agent.endMission()
+			agent.startMission(strings.TrimSpace(rest))
+		case "freeze":
+			say("(the game loop stops here; the process stays)")
+			agent.frozen = true
+		case "thaw":
+			agent.frozen = false
 		}
 	}
 }
