@@ -579,9 +579,12 @@ export function Mods() {
       if (res.failed.length === 0) {
         toast.success(`Deleted ${res.deleted} mod(s)`);
       } else {
+        // The server says why, per mod: in use by a running server, being
+        // downloaded, files that could not be removed.
+        const reasons = res.failed.map((id) => res.reasons?.[String(id)] ?? `mod ${id}`);
         toast.error(
-          `Deleted ${res.deleted}, failed ${res.failed.length}`,
-          `Could not delete: ${res.failed.join(", ")}`,
+          `Deleted ${res.deleted}, kept ${res.failed.length}`,
+          reasons.slice(0, 3).join(" ") + (reasons.length > 3 ? ` (and ${reasons.length - 3} more)` : ""),
         );
       }
       queryClient.invalidateQueries({ queryKey: ["mods"] });

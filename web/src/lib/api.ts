@@ -18,6 +18,7 @@ import type {
   Mod,
   ModDetail,
   Modset,
+  ModsetDiff,
   PresetImport,
   MonitorSettings,
   ProblemsView,
@@ -262,7 +263,7 @@ export const api = {
   deleteMod: (id: number) =>
     request<{ ok: boolean }>(`/api/mods/${id}`, { method: "DELETE" }),
   bulkDeleteMods: (ids: number[]) =>
-    request<{ deleted: number; failed: number[] }>("/api/mods/bulk-delete", {
+    request<{ deleted: number; failed: number[]; reasons?: Record<string, string> }>("/api/mods/bulk-delete", {
       method: "POST",
       body: JSON.stringify({ ids }),
     }),
@@ -439,6 +440,15 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(mods),
     }),
+  /** How the server's mods differ from its modset. */
+  getServerModsetDiff: (id: number) =>
+    request<ModsetDiff>(`/api/servers/${id}/mods/modset-diff`),
+  /** Takes over the chosen part of that difference (mod ids). */
+  syncServerModset: (id: number, add: number[], remove: number[]) =>
+    request<{ added: number; removed: number; diff: ModsetDiff }>(
+      `/api/servers/${id}/mods/sync-modset`,
+      { method: "POST", body: JSON.stringify({ add, remove }) },
+    ),
   /** Signature/key check per server mod entry id (against the server's key set). */
   getServerModSignatures: (id: number) =>
     request<Record<string, SignatureReport>>(`/api/servers/${id}/mods/signatures`),

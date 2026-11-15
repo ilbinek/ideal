@@ -16,6 +16,7 @@ import {
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
+import { ModsetSync } from "./ModsetSync";
 import { QueryError } from "@/components/QueryError";
 import { SignatureBadge } from "@/components/SignatureBadge";
 import { Button } from "@/components/ui/button";
@@ -339,12 +340,22 @@ export function ModsTab({ serverId, isFullAdmin }: { serverId: number; isFullAdm
   useUnsavedChanges("the mod list", dirty);
 
   // Take the server's list when it first arrives and whenever it changes there
-  // (after a save, or a change of modset), but not over edits in progress.
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
+  // (after a save, a sync from the modset, a change of modset), but not over
+  // edits in progress. "Edits in progress" means the rows differ from the
+  // server list they were taken from; comparing them with the list that just
+  // arrived would call every change made on the server an edit made here.
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const takenFrom = useRef<string | null>(null);
   useEffect(() => {
-    if (saved && !dirtyRef.current) setRows(toRows(saved));
-  }, [saved]);
+    if (!saved || savedPrint === null) return;
+    const current = rowsRef.current;
+    const print = current === null ? null : fingerprint(current.map((r) => r.mod));
+    if (print === null || print === takenFrom.current || print === savedPrint) {
+      takenFrom.current = savedPrint;
+      setRows(toRows(saved));
+    }
+  }, [saved, savedPrint]);
 
   const edit = (fn: (prev: Row[]) => Row[]) => setRows((prev) => (prev === null ? prev : fn(prev)));
   const editMod = (key: string, fn: (mod: ServerMod) => ServerMod) =>
@@ -367,6 +378,7 @@ export function ModsTab({ serverId, isFullAdmin }: { serverId: number; isFullAdm
       queryClient.invalidateQueries({ queryKey: ["serverKeys", serverId] });
       queryClient.invalidateQueries({ queryKey: ["serverModSignatures", serverId] });
       queryClient.invalidateQueries({ queryKey: ["launch", serverId] });
+      queryClient.invalidateQueries({ queryKey: ["serverModsetDiff", serverId] });
     },
   });
 
@@ -544,6 +556,8 @@ export function ModsTab({ serverId, isFullAdmin }: { serverId: number; isFullAdm
           </CardContent>
         </Card>
       )}
+
+      <ModsetSync serverId={serverId} listEdited={dirty} />
 
       <Card>
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

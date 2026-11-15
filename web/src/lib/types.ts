@@ -93,6 +93,27 @@ export interface StartupCommand {
 
 export type DownloadScope = "all" | "outdated" | "missing";
 
+export interface ModsetDiffEntry {
+  modId: number;
+  workshopId: string;
+  name: string;
+  downloaded: boolean;
+}
+
+/** How a server's mod list differs from its modset. */
+export interface ModsetDiff {
+  /** 0 when the server has no modset. */
+  modsetId: number;
+  modsetName: string;
+  /** In the modset, not on the server. */
+  add: ModsetDiffEntry[];
+  /** On the server from the modset, no longer in it. */
+  remove: ModsetDiffEntry[];
+  /** On the server, added by hand, not in the modset. */
+  extra: ModsetDiffEntry[];
+  unchanged: number;
+}
+
 /** What adding one Workshop item did. */
 export type BulkAddStatus = "added" | "existing" | "not_found" | "wrong_game";
 
