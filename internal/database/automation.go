@@ -44,6 +44,13 @@ const (
 	EventAgentEnabled         = "agent_enabled"
 	EventAgentDisabled        = "agent_disabled"
 	EventAdminPasswordChanged = "admin_password_changed"
+	// What a person had the server do through its add-on.
+	EventSaid           = "said"
+	EventPlayerKicked   = "player_kicked"
+	EventPlayerBanned   = "player_banned"
+	EventServerLocked   = "server_locked"
+	EventServerUnlocked = "server_unlocked"
+	EventMissionControl = "mission_control"
 )
 
 // maxEventsPerServer caps each server's history.

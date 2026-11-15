@@ -149,6 +149,13 @@ func APIHandler() http.Handler {
 	// The server add-on: its switch for this server and who is connected.
 	mux.HandleFunc("GET /api/servers/{id}/agent", apiServerAdmin(GetServerAgentHandler))
 	mux.HandleFunc("PUT /api/servers/{id}/agent", apiServerAdmin(PutServerAgentHandler))
+	// What the add-on can be asked to do on a running server.
+	mux.HandleFunc("POST /api/servers/{id}/agent/say", apiServerAdmin(AgentSayHandler))
+	mux.HandleFunc("POST /api/servers/{id}/agent/kick", apiServerAdmin(AgentKickHandler))
+	mux.HandleFunc("POST /api/servers/{id}/agent/ban", apiServerAdmin(AgentBanHandler))
+	mux.HandleFunc("POST /api/servers/{id}/agent/lock", apiServerAdmin(AgentLockHandler))
+	mux.HandleFunc("POST /api/servers/{id}/agent/unlock", apiServerAdmin(AgentUnlockHandler))
+	mux.HandleFunc("POST /api/servers/{id}/agent/mission", apiServerAdmin(AgentMissionHandler))
 	mux.HandleFunc("POST /api/servers/{id}/admin-password/generate", apiServerAdmin(GenerateAdminPasswordHandler))
 
 	// Server mods
