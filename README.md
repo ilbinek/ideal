@@ -213,7 +213,7 @@ A release build knows its own version (shown at the bottom of the sidebar) and a
 2. On the server detail page, assign client/server mods, edit config, upload missions as needed
 3. Click **Start** — Ideal provisions the instance (`servers/<slug>/`), copies keys, and launches the process (or a Docker container when Server isolation is enabled on Linux)
 4. Use **Stop** / **Restart** from the UI; live status updates over SSE. Both shut down gracefully (see [Automation](#automation)); **Force stop** appears while a server is stopping and kills it right away
-5. **Logs** tab tails session output and RPT files
+5. **Logs** tab tails session output and RPT files. A server writes its own output straight into its session log under `servers/<slug>/logs/`, so the log keeps growing while Ideal is restarted, and Ideal's own console no longer repeats every server's output
 
 Default ports per server: game `2302`, Steam query `2303` (Steam defaults to game port + 1 if omitted).
 
@@ -234,6 +234,8 @@ Each server's **Automation** tab has three independent settings. Server admins c
 **Stopping a server on purpose keeps it off**, including across Ideal restarts, until someone starts it again. The same goes for a server Ideal gave up on.
 
 Automatic starts use the newest downloaded mods and branch files, just like a manual restart, and the server's **History** notes when that changed anything. History also records starts, stops, exits and skipped restarts. Unexpected exits, giving up and failed starts also land on the [Problems](#problems) page, and in Discord if a webhook is set.
+
+**When a server exits unexpectedly**, its History entry and its problem carry **Crash details**: how the process ended (the exit code, or on Linux the signal that killed it, put into words where Ideal knows the meaning), how long it had been up, the names of crash dump files (`.mdmp`, `.bidmp`, `core`) written during that run, and the last 40 lines of its log. The Discord notice has the reason and as many of the last lines as fit. For a server that Ideal picked back up after its own restart, the exit code is not known, because only the program that started a process can read it.
 
 Ideal only notices a server has gone when its process exits, so a frozen server isn't restarted.
 
