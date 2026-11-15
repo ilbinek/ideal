@@ -469,6 +469,38 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ enabled }),
     }),
+  /** Shows a message in the chat of everyone playing on the server. */
+  agentSay: (id: number, message: string) =>
+    request<{ ok: boolean }>(`/api/servers/${id}/agent/say`, {
+      method: "POST",
+      body: JSON.stringify({ message }),
+    }),
+  /** Removes a connected player; they can join again. */
+  agentKick: (id: number, uid: string) =>
+    request<{ ok: boolean }>(`/api/servers/${id}/agent/kick`, {
+      method: "POST",
+      body: JSON.stringify({ uid }),
+    }),
+  /** Puts a connected player on the game's ban list and removes them. */
+  agentBan: (id: number, uid: string) =>
+    request<{ ok: boolean }>(`/api/servers/${id}/agent/ban`, {
+      method: "POST",
+      body: JSON.stringify({ uid }),
+    }),
+  agentLock: (id: number) =>
+    request<{ ok: boolean }>(`/api/servers/${id}/agent/lock`, { method: "POST" }),
+  agentUnlock: (id: number) =>
+    request<{ ok: boolean }>(`/api/servers/${id}/agent/unlock`, { method: "POST" }),
+  /** Restarts the mission, goes back to a selection screen, or loads another mission. */
+  agentMission: (
+    id: number,
+    action: "restart" | "reassign" | "select" | "change",
+    mission?: string,
+  ) =>
+    request<{ ok: boolean }>(`/api/servers/${id}/agent/mission`, {
+      method: "POST",
+      body: JSON.stringify({ action, mission }),
+    }),
   /** Replaces the server's admin password with a random one and returns it, once. */
   generateAdminPassword: (id: number) =>
     request<{ password: string; restartNeeded: boolean }>(

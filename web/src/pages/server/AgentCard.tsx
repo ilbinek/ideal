@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { QueryError } from "@/components/QueryError";
+import { AgentControls, PlayerActions } from "./AgentControls";
 
 const STATE: Record<AgentStatus["state"], { label: string; variant: "success" | "warning" | "destructive" | "secondary" | "outline" }> = {
   off: { label: "switched off", variant: "outline" },
@@ -92,8 +93,8 @@ export function AgentCard({ serverId, live }: { serverId: number; live?: ServerS
         </CardTitle>
         <CardDescription>
           A small add-on Ideal loads into the server, on the server only. Through it Ideal sees
-          who is connected, the mission and the frame rate, and notices a server whose game loop
-          has frozen.
+          who is connected, the mission and the frame rate, notices a server whose game loop
+          has frozen, and can talk to the players and steer the mission.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
@@ -158,6 +159,8 @@ export function AgentCard({ serverId, live }: { serverId: number; live?: ServerS
               </div>
             )}
 
+            {agent?.state === "playing" && <AgentControls serverId={serverId} />}
+
             {agent && reporting && (
               <div className="flex flex-col gap-1.5">
                 <p className="font-medium">
@@ -185,6 +188,9 @@ export function AgentCard({ serverId, live }: { serverId: number; live?: ServerS
                           </Badge>
                         )}
                         <span className="shrink-0 font-mono text-xs text-muted-foreground">{p.uid}</span>
+                        {agent.state === "playing" && (
+                          <PlayerActions serverId={serverId} player={p} onDone={() => info.refetch()} />
+                        )}
                       </li>
                     ))}
                   </ul>
