@@ -213,7 +213,7 @@ A release build knows its own version (shown at the bottom of the sidebar) and a
 2. On the server detail page, assign client/server mods, edit config, upload missions as needed
 3. Click **Start** — Ideal provisions the instance (`servers/<slug>/`), copies keys, and launches the process (or a Docker container when Server isolation is enabled on Linux)
 4. Use **Stop** / **Restart** from the UI; live status updates over SSE. Both shut down gracefully (see [Automation](#automation)); **Force stop** appears while a server is stopping and kills it right away
-5. **Logs** tab tails session output and RPT files. A server writes its own output straight into its session log under `servers/<slug>/logs/`, so the log keeps growing while Ideal is restarted, and Ideal's own console no longer repeats every server's output
+5. **Logs** tab tails session output and RPT files, and opens older ones (see [Logs](#logs)). A server writes its own output straight into its session log under `servers/<slug>/logs/`, so the log keeps growing while Ideal is restarted, and Ideal's own console no longer repeats every server's output
 
 Default ports per server: game `2302`, Steam query `2303` (Steam defaults to game port + 1 if omitted).
 
@@ -244,6 +244,17 @@ Ideal only notices a server has gone when its process exits, so a frozen server 
 1. **BattlEye RCON** `#shutdown`, waiting up to 45s. This needs BattlEye on and RCON set up: the Automation tab reads the password and port from the server's BattlEye config, and **Generate RCON settings** adds any that are missing without changing existing values. Generated settings take effect the next time the server starts. RCON is also what lets players be warned before a planned restart, using the offsets you set; without it they get no warning.
 2. **Asking the OS to close it**, waiting up to 30s: closing its window on Windows, or a signal on Linux and Docker.
 3. **A hard kill**.
+
+### Logs
+
+**A server's logs** are on its **Logs** tab: the live output while it runs, and every session log and RPT it has left.
+
+- A log file opens at its **end**, a megabyte at a time. *Load earlier* and *Load later* add the neighbouring parts, so a log of any size can be read without loading all of it.
+- Lines that look like **errors or warnings** are marked, and counted for the part that is loaded. The arrows next to the count jump from one to the next, and **Problems only** hides everything else. Arma has no log levels, so this goes by wording (`Error in expression`, `ErrorMessage:`, `Warning Message:`, `No entry '…'` and the like) and is a guide, not a verdict.
+- The **search box** finds text in the loaded part as you type; Enter and Shift+Enter step through the matches. **Whole file** searches every line of the file on the server and lists the matching lines with their line numbers; clicking one loads that part of the file and shows the line.
+- The live view follows new output until you scroll up, and resumes when you scroll back to the end or tick **Follow**.
+
+**Ideal's own log** (starts and stops, downloads, automation, and errors) used to go only to the console Ideal was started from. It is now also kept in `logs/ideal.log` in the data folder, and full admins can read it under **Settings → Ideal's log**, with the same search and marking, and download it. The file is rotated at 5 MB and the five most recent old files are kept. Passwords, the Steam Web API key and the Discord webhook address are removed from every line before it is shown, stored or printed.
 
 ### Problems
 
@@ -304,6 +315,7 @@ Point your A3Sync repository at that directory.
 ├── config.json           # Admin password and port
 ├── arma3mods.db          # SQLite database
 ├── .gosteam/             # Built-in downloader token/cache
+├── logs/                 # Ideal's own log: ideal.log plus up to five older ones
 ├── mods/                 # Workshop mods (<workshopId>/)
 ├── addons/               # Lowercased symlink mirrors for provisioning
 ├── keys/                 # Keys for legacy/manual startup-command flows
