@@ -131,6 +131,17 @@ func ReplaceAdminPassword(slug string) (string, error) {
 	return password, nil
 }
 
+// ServerCommandPassword reads the serverCommandPassword from a server's
+// config. It is empty when the config has none, or cannot be read.
+func ServerCommandPassword(slug string) string {
+	content, err := ReadConfigFile(slug, "server.cfg")
+	if err != nil {
+		return ""
+	}
+	value, _ := cfgString(content, "serverCommandPassword")
+	return value
+}
+
 // EnsureServerCommandPassword makes sure a server's config has a
 // serverCommandPassword and returns it. The add-on needs one to carry out
 // admin commands (kick, lock, mission change) from script. An empty or

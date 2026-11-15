@@ -77,6 +77,10 @@ type serverState struct {
 	frozen        bool
 	missingRaised bool
 
+	// cmdPassword is the serverCommandPassword this launch started with;
+	// empty when Ideal did not see the launch.
+	cmdPassword string
+
 	// Commands on their way to the game, and who waits for their results.
 	nextCmd uint64
 	pending []agentproto.Command
@@ -114,6 +118,8 @@ type Hub struct {
 	addEvent    func(serverID int, kind, detail string)
 	install     func(dir string) (bool, error)
 	available   func() (bool, string)
+	// cmdPassword reads a server's serverCommandPassword from its config.
+	cmdPassword func(serverID int) string
 }
 
 // Default is the process-wide hub.
@@ -150,8 +156,9 @@ func newHub() *Hub {
 				log.Printf("[AGENT] recording %s for server %d: %v", kind, serverID, err)
 			}
 		},
-		install:   agentaddon.Install,
-		available: func() (bool, string) { return agentaddon.Available(), agentaddon.WhyUnavailable() },
+		install:     agentaddon.Install,
+		available:   func() (bool, string) { return agentaddon.Available(), agentaddon.WhyUnavailable() },
+		cmdPassword: commandPasswordFromConfig,
 	}
 	return h
 }
@@ -199,7 +206,7 @@ func (st *serverState) endSessionLocked(why string) {
 
 // --- launch ---------------------------------------------------------------
 
-// ServerMod implements server.LaunchAddon.
+// ServerMod implements server.Addon.
 func (h *Hub) ServerMod(srv *database.Server) string {
 	if ok, _ := h.usable(srv, h.enabled()); !ok {
 		return ""
@@ -231,7 +238,7 @@ func sentence(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:] + "."
 }
 
-// Prepare implements server.LaunchAddon: it puts the add-on into the server's
+// Prepare implements server.Addon: it puts the add-on into the server's
 // folder and issues the token this launch proves itself with. Only the token's
 // hash is kept, so the token exists in the server process's environment and
 // nowhere else.
@@ -247,7 +254,8 @@ func (h *Hub) Prepare(srv *database.Server, instanceDir string) ([]string, error
 	}
 	// The add-on's admin commands need this password to exist. A failure here
 	// only costs those commands, not the add-on.
-	if _, err := server.EnsureServerCommandPassword(srv.Slug); err != nil {
+	cmdPassword, err := server.EnsureServerCommandPassword(srv.Slug)
+	if err != nil {
 		log.Printf("[AGENT] could not make sure server %d has a serverCommandPassword: %v", srv.ID, err)
 	}
 
@@ -266,7 +274,7 @@ func (h *Hub) Prepare(srv *database.Server, instanceDir string) ([]string, error
 	h.tokens[hash] = srv.ID
 	st := h.stateLocked(srv.ID)
 	st.endSessionLocked("the server was restarted")
-	*st = serverState{id: srv.ID, launchedAt: h.now(), roster: map[string]Player{}, waiters: map[uint64]chan CommandResult{}, wake: st.wake}
+	*st = serverState{id: srv.ID, launchedAt: h.now(), roster: map[string]Player{}, waiters: map[uint64]chan CommandResult{}, wake: st.wake, cmdPassword: cmdPassword}
 	h.mu.Unlock()
 	h.resolve(problems.KindAgentMissing, srv.ID)
 	h.resolve(problems.KindServerFrozen, srv.ID)
