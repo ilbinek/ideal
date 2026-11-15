@@ -92,10 +92,10 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, id: int(id), clock: t0, ops: &fakeOps{running: map[int]bool{}, startedAt: map[int]time.Time{}}}
 	h.c = newCoordinator(h.ops, func() time.Time { return h.clock })
 	h.c.spawn = func(fn func()) { fn() }
-	h.c.notify = func(_ string, _ int, title, _ string) {
+	h.c.notify = func(r report) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		h.notified = append(h.notified, title)
+		h.notified = append(h.notified, r.title)
 	}
 	h.c.startedAt = t0
 	return h

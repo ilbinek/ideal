@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -38,6 +40,8 @@ type ExitEvent struct {
 	At        time.Time
 	ExitCode  int
 	HasCode   bool
+	// Summary is how it ended, the last lines of its log and any crash dumps.
+	Summary *ExitSummary
 }
 
 // ErrAlreadyRunning means a start found the server already up.
@@ -48,7 +52,6 @@ type launchedServer struct {
 	proc           *managedProc
 	startTime      time.Time
 	rptPath        string
-	sessionLog     *sessionLogWriter
 	sessionLogPath string
 	dockerMode     bool
 	containerID    string
@@ -206,7 +209,19 @@ func logIntentError(serverID int, err error) {
 
 // recordEvent adds to a server's history. A failure here mustn't affect the server.
 func recordEvent(serverID int, kind string, by Actor, detail string) {
-	if err := database.AddServerEvent(serverID, kind, string(by), detail); err != nil {
+	recordEventData(serverID, kind, by, detail, nil)
+}
+
+// recordEventData adds a history entry that carries structured detail, stored
+// as JSON, such as a crash summary.
+func recordEventData(serverID int, kind string, by Actor, detail string, data any) {
+	raw := ""
+	if data != nil {
+		if encoded, err := json.Marshal(data); err == nil {
+			raw = string(encoded)
+		}
+	}
+	if err := database.AddServerEventData(serverID, kind, string(by), detail, raw); err != nil {
 		log.Printf("[SERVER] could not record %s event for server %d: %v", kind, serverID, err)
 	}
 }
@@ -258,7 +273,6 @@ func (m *Manager) startInner(op *serverOp, serverID int) error {
 		proc:           started.proc,
 		startedAt:      started.startTime,
 		rptPath:        started.rptPath,
-		sessionLog:     started.sessionLog,
 		sessionLogPath: started.sessionLogPath,
 		dockerMode:     started.dockerMode,
 		containerID:    started.containerID,
@@ -381,16 +395,15 @@ func (m *Manager) launchServer(ctx context.Context, serverID int) (*launchedServ
 	}
 	sessionLogPath := filepath.Join(InstanceDir(srv.Slug), "logs",
 		fmt.Sprintf("session-%s.log", startTime.Format("2006-01-02_150405")))
-	sessionFile, err := os.OpenFile(sessionLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	sessionFile, err := openSessionLog(sessionLogPath)
 	if err != nil {
 		abort()
 		return nil, fmt.Errorf("failed to create session log: %w", err)
 	}
-	sessionLog := newSessionLogWriter(sessionFile, 512*1024)
 
 	useDocker, dockerErr := dockerModeForStart()
 	if dockerErr != nil {
-		_ = sessionLog.Close()
+		_ = sessionFile.Close()
 		abort()
 		return nil, dockerErr
 	}
@@ -400,20 +413,21 @@ func (m *Manager) launchServer(ctx context.Context, serverID int) (*launchedServ
 		startErr    error
 	)
 	if useDocker {
-		// Close Ideal's write handle so the container can append freely; live
-		// tail and historic reads use the on-disk session file under logs/.
-		_ = sessionLog.Close()
-		sessionLog = nil
+		// The container appends to the session file by itself; live tail and
+		// historic reads use the file on disk.
+		_ = sessionFile.Close()
 		extraMounts := CollectDockerExtraMounts(serverID)
 		containerID, proc, startErr = startDockerServer(
 			serverID, launch.Binary, launch.Args, launch.WorkingDir, sessionLogPath,
 			srv.CPUAffinity, srv.MemoryLimitMB, extraMounts,
 		)
 	} else {
-		proc, startErr = startProcess(launch.Binary, launch.Args, launch.WorkingDir, sessionLog)
+		proc, startErr = startProcess(launch.Binary, launch.Args, launch.WorkingDir, sessionFile)
+		// The server writes with its own handle from here on, so its log no
+		// longer depends on Ideal staying up.
+		_ = sessionFile.Close()
 	}
 	if startErr != nil {
-		_ = sessionLog.Close()
 		abort()
 		return nil, startErr
 	}
@@ -444,7 +458,6 @@ func (m *Manager) launchServer(ctx context.Context, serverID int) (*launchedServ
 			_ = stopProcess(proc.pid)
 		}
 		_ = proc.wait(5 * time.Second)
-		_ = sessionLog.Close()
 		abort()
 		log.Printf("[SERVER] start failed for %d: %v", serverID, err)
 		return nil, err
@@ -471,7 +484,6 @@ func (m *Manager) launchServer(ctx context.Context, serverID int) (*launchedServ
 		proc:           proc,
 		startTime:      startTime,
 		rptPath:        rptPath,
-		sessionLog:     sessionLog,
 		sessionLogPath: sessionLogPath,
 		dockerMode:     useDocker,
 		containerID:    containerID,
@@ -670,7 +682,6 @@ func (m *Manager) removeInstance(inst *runningInstance) bool {
 	if !ok || cur.gen != inst.gen {
 		return false
 	}
-	m.closeInstanceLog(cur)
 	delete(m.instances, inst.serverID)
 	return true
 }
@@ -830,6 +841,9 @@ func (m *Manager) watchServer(serverID int, gen uint64) {
 	}
 
 	consecutiveDead, unknownPolls := 0, 0
+	// The row as last read. A read can fail for a moment (a busy or locked
+	// database), and that must not end the watching of a running server.
+	var srv *database.Server
 	for {
 		time.Sleep(interval)
 
@@ -859,9 +873,15 @@ func (m *Manager) watchServer(serverID int, gen uint64) {
 			continue
 		}
 
-		srv, err := database.GetServer(serverID)
-		if err != nil {
-			return
+		switch fresh, err := m.lookupServer(serverID); {
+		case err == nil:
+			srv = fresh
+		case errors.Is(err, sql.ErrNoRows):
+			return // the server was deleted
+		case srv == nil:
+			// Nothing to go on yet; try again at the next poll.
+			log.Printf("[SERVER] watching server %d: %v", serverID, err)
+			continue
 		}
 
 		procAlive := proc != nil && !proc.exited()
@@ -953,9 +973,9 @@ func (m *Manager) finishExited(inst *runningInstance) {
 	}
 	m.stopHeadlessFor(inst.serverID, inst)
 
-	activeRPT := inst.rptPath
+	activeRPT, slug := inst.rptPath, ""
 	if srv, err := database.GetServer(inst.serverID); err == nil {
-		activeRPT = srv.ActiveRPT
+		activeRPT, slug = srv.ActiveRPT, srv.Slug
 	}
 	m.markStopped(inst.serverID, activeRPT)
 
@@ -963,10 +983,27 @@ func (m *Manager) finishExited(inst *runningInstance) {
 	if inst.proc != nil {
 		ev.ExitCode, ev.HasCode = inst.proc.exitCode()
 	}
-	detail := ""
-	if ev.HasCode {
-		detail = fmt.Sprintf("exit code %d", ev.ExitCode)
+	// Where this run logged, most telling first: on Windows the RPT, on Linux
+	// the server's own output, which is its RPT there.
+	logPaths := []string{activeRPT, inst.rptPath, inst.sessionLogPath}
+	dumpDirs := []string{}
+	for _, path := range logPaths[:2] {
+		if path != "" {
+			dumpDirs = append(dumpDirs, filepath.Dir(path))
+		}
 	}
-	recordEvent(inst.serverID, database.EventExited, ActorSystem, detail)
+	if slug != "" {
+		dumpDirs = append(dumpDirs, InstanceDir(slug))
+	}
+	ev.Summary = summarizeExit(inst.proc, inst.startedAt, ev.At, logPaths, dumpDirs)
+	recordEventData(inst.serverID, database.EventExited, ActorSystem, ev.Summary.Detail(), ev.Summary)
 	m.notifyExit(ev)
+}
+
+// lookupServer reads a server's row, through the test seam if one is set.
+func (m *Manager) lookupServer(serverID int) (*database.Server, error) {
+	if m.serverLookup != nil {
+		return m.serverLookup(serverID)
+	}
+	return database.GetServer(serverID)
 }

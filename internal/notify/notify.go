@@ -25,6 +25,8 @@ type Message struct {
 	SubjectLabel string
 	Subject      string
 	Detail       string
+	// Excerpt is a few lines of log, shown in a block of their own.
+	Excerpt string
 	// Warning marks a notice that needs attention but isn't a failure.
 	Warning bool
 }
@@ -78,6 +80,7 @@ func sendDiscord(m Message) error {
 		SubjectLabel: m.SubjectLabel,
 		Subject:      m.Subject,
 		Detail:       m.Detail,
+		Excerpt:      m.Excerpt,
 	}
 	if m.Warning {
 		p.Color = discordhook.ColorWarning

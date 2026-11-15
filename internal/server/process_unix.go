@@ -4,31 +4,46 @@ package server
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
-func startProcess(binary string, args []string, workDir string, capture io.Writer) (*managedProc, error) {
+// startProcess launches a server or headless client. output, when set, becomes
+// the process's stdout and stderr: the process gets the file itself, not a pipe
+// that Ideal copies from. Its log therefore keeps being written while Ideal is
+// down or busy, and a full disk or a closed terminal on Ideal's side cannot
+// stall or kill it. With no output file, what it prints is discarded.
+func startProcess(binary string, args []string, workDir string, output *os.File) (*managedProc, error) {
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = workDir
-	out := io.Writer(os.Stdout)
-	if capture != nil {
-		// Capture first so a slow/blocked Ideal stdout cannot delay or drop
-		// bytes destined for the session log file.
-		out = io.MultiWriter(capture, os.Stdout)
+	if output != nil {
+		cmd.Stdout = output
+		cmd.Stderr = output
 	}
-	cmd.Stdout = out
-	cmd.Stderr = cmd.Stdout
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 	return newSpawnedProc(cmd), nil
+}
+
+// exitSignalName returns the name of the signal that ended a process, or "" if
+// it exited by itself.
+func exitSignalName(state *os.ProcessState) string {
+	ws, ok := state.Sys().(syscall.WaitStatus)
+	if !ok || !ws.Signaled() {
+		return ""
+	}
+	if name := unix.SignalName(ws.Signal()); name != "" {
+		return name
+	}
+	return fmt.Sprintf("signal %d", int(ws.Signal()))
 }
 
 func stopProcess(pid int) error {

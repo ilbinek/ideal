@@ -42,7 +42,6 @@ type runningHeadless struct {
 	startedAt      time.Time
 	rptPath        string
 	profileName    string
-	sessionLog     *sessionLogWriter
 	sessionLogPath string
 	dockerMode     bool
 }
@@ -229,13 +228,12 @@ func (m *Manager) startHeadlessCtx(ctx context.Context, serverID, slot int) erro
 	}
 	sessionLogPath := filepath.Join(logsDir,
 		fmt.Sprintf("hc-%d-session-%s.log", slot, startTime.Format("2006-01-02_150405")))
-	sessionFile, err := os.OpenFile(sessionLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	sessionFile, err := openSessionLog(sessionLogPath)
 	if err != nil {
 		_ = database.UpdateHeadlessStatus(serverID, slot, database.ServerStatusStopped, 0, "")
 		m.broadcast()
 		return fmt.Errorf("failed to create HC session log: %w", err)
 	}
-	sessionLog := newSessionLogWriter(sessionFile, 512*1024)
 
 	m.mu.Lock()
 	parent, parentOK := m.instances[serverID]
@@ -252,19 +250,18 @@ func (m *Manager) startHeadlessCtx(ctx context.Context, serverID, slot int) erro
 		pid      int
 	)
 	if parentDocker {
-		// Container appends to the session file; Ideal only needs Sync-on-close
-		// ownership, so release the write handle before docker exec starts.
-		_ = sessionLog.Close()
-		sessionLog = nil
+		// The container appends to the session file by itself.
+		_ = sessionFile.Close()
 		pid, proc, startErr = execDockerHeadless(serverID, launch.Binary, launch.Args, launch.WorkingDir, sessionLogPath)
 	} else {
-		proc, startErr = startProcess(launch.Binary, launch.Args, launch.WorkingDir, sessionLog)
+		proc, startErr = startProcess(launch.Binary, launch.Args, launch.WorkingDir, sessionFile)
+		// The client writes with its own handle from here on.
+		_ = sessionFile.Close()
 		if proc != nil {
 			pid = proc.pid
 		}
 	}
 	if startErr != nil {
-		_ = sessionLog.Close()
 		_ = database.UpdateHeadlessStatus(serverID, slot, database.ServerStatusStopped, 0, "")
 		m.broadcast()
 		return startErr
@@ -292,7 +289,6 @@ func (m *Manager) startHeadlessCtx(ctx context.Context, serverID, slot int) erro
 			_ = stopProcess(proc.pid)
 		}
 		_ = proc.wait(5 * time.Second)
-		_ = sessionLog.Close()
 		_ = database.UpdateHeadlessStatus(serverID, slot, database.ServerStatusStopped, 0, "")
 		m.broadcast()
 	}
@@ -324,7 +320,6 @@ func (m *Manager) startHeadlessCtx(ctx context.Context, serverID, slot int) erro
 		startedAt:      startTime,
 		rptPath:        rptPath,
 		profileName:    hc.ProfileName,
-		sessionLog:     sessionLog,
 		sessionLogPath: sessionLogPath,
 		dockerMode:     parentDocker,
 	}
@@ -416,7 +411,6 @@ func (m *Manager) StopHeadless(serverID, slot int) error {
 
 	m.mu.Lock()
 	if cur, ok := m.headless[key]; ok && cur.gen == inst.gen {
-		m.closeHeadlessLog(cur)
 		delete(m.headless, key)
 	}
 	m.mu.Unlock()
@@ -450,13 +444,6 @@ func (m *Manager) stopHeadlessOrphan(serverID, slot int) error {
 	return nil
 }
 
-func (m *Manager) closeHeadlessLog(inst *runningHeadless) {
-	if inst == nil || inst.sessionLog == nil {
-		return
-	}
-	_ = inst.sessionLog.Close()
-	inst.sessionLog = nil
-}
 
 // RestartHeadless stops then starts one HC slot.
 func (m *Manager) RestartHeadless(serverID, slot int) error {
@@ -600,7 +587,6 @@ func (m *Manager) watchHeadless(serverID, slot int, gen uint64) {
 		_ = inst.proc.wait(30 * time.Second)
 	}
 	rpt := inst.rptPath
-	m.closeHeadlessLog(inst)
 	delete(m.headless, key)
 	m.mu.Unlock()
 

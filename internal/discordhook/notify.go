@@ -67,7 +67,9 @@ type Problem struct {
 	SubjectLabel string
 	Subject      string
 	Detail       string
-	Color        int // 0 means ColorError
+	// Excerpt is a few lines of log, shown as a code block.
+	Excerpt string
+	Color   int // 0 means ColorError
 }
 
 // NotifyProblem sends a Discord embed about a problem. It takes a context, since
@@ -102,6 +104,9 @@ func NotifyProblem(ctx context.Context, webhookURL string, p Problem) error {
 	if strings.TrimSpace(p.Detail) != "" {
 		embed = embed.Field("Details", clip(p.Detail, maxFieldLen), false)
 	}
+	if block := codeBlock(p.Excerpt); block != "" {
+		embed = embed.Field("Last log lines", block, false)
+	}
 	if _, err := client.Send(ctx, godishook.Message().Username(username).Embed(embed)); err != nil {
 		return scrub(err, webhookURL)
 	}
@@ -117,6 +122,22 @@ func NotifyServerEvent(ctx context.Context, webhookURL, title, serverName, detai
 		Subject:      serverName,
 		Detail:       detail,
 	})
+}
+
+// codeBlock wraps log lines in a Discord code block that fits in one field,
+// keeping the end of the text, which is where a crash shows. A line in the log
+// cannot close the block early: backticks are replaced.
+func codeBlock(text string) string {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "`", "'"))
+	if text == "" {
+		return ""
+	}
+	const fence = "```"
+	room := maxFieldLen - 2*len(fence) - 2
+	if r := []rune(text); len(r) > room {
+		text = "…" + string(r[len(r)-room+1:])
+	}
+	return fence + "\n" + text + "\n" + fence
 }
 
 // clip shortens s to at most max characters, marking the cut.

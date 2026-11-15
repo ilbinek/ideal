@@ -13,8 +13,15 @@ type managedProc struct {
 	pid  int
 	done <-chan struct{}
 
-	code    atomic.Int32
-	hasCode atomic.Bool
+	// status is set once the process has been reaped. It stays nil for adopted
+	// processes, because only the parent can read how a process ended.
+	status atomic.Pointer[exitStatus]
+}
+
+// exitStatus is how a reaped process ended.
+type exitStatus struct {
+	code   int
+	signal string // the signal that killed it, e.g. "SIGSEGV"; empty otherwise
 }
 
 // newSpawnedProc starts reaping cmd in the background.
@@ -25,20 +32,38 @@ func newSpawnedProc(cmd *exec.Cmd) *managedProc {
 		defer close(done)
 		_ = cmd.Wait()
 		if cmd.ProcessState != nil {
-			p.code.Store(int32(cmd.ProcessState.ExitCode()))
-			p.hasCode.Store(true)
+			p.status.Store(&exitStatus{
+				code:   cmd.ProcessState.ExitCode(),
+				signal: exitSignalName(cmd.ProcessState),
+			})
 		}
 	}()
 	return p
 }
 
 // exitCode returns the process's exit code. Adopted processes never have one,
-// because only the parent can read it.
+// because only the parent can read it. A process killed by a signal reports -1;
+// see exitSignal.
 func (p *managedProc) exitCode() (int, bool) {
-	if p == nil || !p.hasCode.Load() {
+	if p == nil {
 		return 0, false
 	}
-	return int(p.code.Load()), true
+	st := p.status.Load()
+	if st == nil {
+		return 0, false
+	}
+	return st.code, true
+}
+
+// exitSignal returns the name of the signal that killed the process, or "".
+func (p *managedProc) exitSignal() string {
+	if p == nil {
+		return ""
+	}
+	if st := p.status.Load(); st != nil {
+		return st.signal
+	}
+	return ""
 }
 
 func (p *managedProc) exited() bool {

@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"arma3modmanager/internal/database"
 	"arma3modmanager/internal/problems"
@@ -41,6 +43,16 @@ type event struct {
 	result  *actionResult
 	wake    bool
 	warning *warningResult
+}
+
+// report is a problem with a server, on its way to the inbox.
+type report struct {
+	kind     string
+	serverID int
+	title    string
+	detail   string
+	// exit is how the server ended, when the problem is an unexpected exit.
+	exit *server.ExitSummary
 }
 
 type actionResult struct {
@@ -79,7 +91,7 @@ type Coordinator struct {
 	now    func() time.Time
 	spawn  func(func())
 	// notify reports a problem with a server. It must not block.
-	notify func(kind string, serverID int, title, detail string)
+	notify func(report)
 
 	events  chan event
 	started atomic.Bool
@@ -365,17 +377,20 @@ func (c *Coordinator) onExit(ev server.ExitEvent) {
 	case a.UserStopped:
 		// Someone asked for a stop just as it died, so there's nothing to report.
 	case paused:
-		c.notify(problems.KindCrash, ev.ServerID, title, "Ideal will not restart it: automation is paused.")
+		c.notify(report{kind: problems.KindCrash, serverID: ev.ServerID, title: title, exit: ev.Summary,
+			detail: "Ideal will not restart it: automation is paused."})
 	case !a.RestartOnCrash:
-		c.notify(problems.KindCrash, ev.ServerID, title, "Ideal will not restart it: restarting after an exit is off for this server.")
+		c.notify(report{kind: problems.KindCrash, serverID: ev.ServerID, title: title, exit: ev.Summary,
+			detail: "Ideal will not restart it: restarting after an exit is off for this server."})
 	default:
-		c.recordFailure(a, ev.At, ev.StartedAt, title)
+		c.recordFailure(a, ev.At, ev.StartedAt, title, ev.Summary)
 	}
 }
 
 // recordFailure counts a failed run towards giving up, and schedules the retry or
-// announces the give-up. title, if set, announces the failure itself.
-func (c *Coordinator) recordFailure(a *database.ServerAutomation, now, instStart time.Time, title string) {
+// announces the give-up. title, if set, announces the failure itself; exit is
+// how the server ended, when the failure was an exit.
+func (c *Coordinator) recordFailure(a *database.ServerAutomation, now, instStart time.Time, title string, exit *server.ExitSummary) {
 	history, delay, giveUp := OnFailure(unixTimes(a.CrashHistory), now, instStart)
 	if giveUp {
 		delete(c.retries, a.ServerID)
@@ -384,7 +399,7 @@ func (c *Coordinator) recordFailure(a *database.ServerAutomation, now, instStart
 		}
 		detail := fmt.Sprintf("%d failures within %s. It stays off until someone starts it.", len(history), failureWindow)
 		addEvent(a.ServerID, database.EventGaveUp, detail)
-		c.notify(problems.KindGaveUp, a.ServerID, "Gave up restarting server", detail)
+		c.notify(report{kind: problems.KindGaveUp, serverID: a.ServerID, title: "Gave up restarting server", detail: detail})
 		return
 	}
 	// Persisted so that a person's Stop during the wait has an owed start to clear.
@@ -395,7 +410,7 @@ func (c *Coordinator) recordFailure(a *database.ServerAutomation, now, instStart
 	detail := fmt.Sprintf("Trying again in %s (failure %d of %d).", delay, len(history), maxFailures)
 	addEvent(a.ServerID, database.EventRetryScheduled, detail)
 	if title != "" {
-		c.notify(problems.KindCrash, a.ServerID, title, detail)
+		c.notify(report{kind: problems.KindCrash, serverID: a.ServerID, title: title, detail: detail, exit: exit})
 	}
 }
 
@@ -448,12 +463,14 @@ func (c *Coordinator) onResult(r actionResult) {
 	addEvent(r.serverID, database.EventStartFailed, r.err.Error())
 	switch r.source {
 	case sourceBoot:
-		c.notify(problems.KindStartFailed, r.serverID, "Server failed to start on launch", r.err.Error())
+		c.notify(report{kind: problems.KindStartFailed, serverID: r.serverID,
+			title: "Server failed to start on launch", detail: r.err.Error()})
 	case sourcePlanned:
-		c.notify(problems.KindStartFailed, r.serverID, "Server failed to come back from a planned restart", r.err.Error())
+		c.notify(report{kind: problems.KindStartFailed, serverID: r.serverID,
+			title: "Server failed to come back from a planned restart", detail: r.err.Error()})
 	}
 	if a.RestartOnCrash && !a.UserStopped && !paused {
-		c.recordFailure(a, c.now(), time.Time{}, "")
+		c.recordFailure(a, c.now(), time.Time{}, "", nil)
 		return
 	}
 	_ = database.SetOwedStart(r.serverID, database.OwedNone)
@@ -535,13 +552,39 @@ func (c *Coordinator) decorate(snap *server.StatusSnapshot) {
 // raiseProblem puts a server problem in the inbox, which also tells Discord. The
 // webhook call happens on the notifier's own worker, so a slow one can't hold up
 // a restart.
-func raiseProblem(kind string, serverID int, title, detail string) {
-	problems.Raise(problems.Report{
-		Kind:        kind,
+func raiseProblem(r report) {
+	rep := problems.Report{
+		Kind:        r.kind,
 		SubjectType: problems.SubjectServer,
-		SubjectID:   serverID,
-		SubjectName: serverName(serverID),
-		Title:       title,
-		Detail:      detail,
-	})
+		SubjectID:   r.serverID,
+		SubjectName: serverName(r.serverID),
+		Title:       r.title,
+		Detail:      r.detail,
+	}
+	if r.exit != nil {
+		// Lead with how it ended, then what Ideal does about it.
+		rep.Detail = sentence(r.exit.Detail()) + " " + r.detail
+		rep.Data = r.exit
+		rep.Excerpt = r.exit.Excerpt(excerptChars)
+	}
+	problems.Raise(rep)
+}
+
+// excerptChars is how much of the log's end goes into a Discord notice, which
+// has room for about a thousand characters in a field.
+const excerptChars = 900
+
+// sentence turns a lower-case fragment into a sentence.
+func sentence(fragment string) string {
+	fragment = strings.TrimSpace(fragment)
+	if fragment == "" {
+		return ""
+	}
+	r := []rune(fragment)
+	r[0] = unicode.ToUpper(r[0])
+	out := string(r)
+	if !strings.HasSuffix(out, ".") {
+		out += "."
+	}
+	return out
 }

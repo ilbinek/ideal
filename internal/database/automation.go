@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -78,6 +79,9 @@ type ServerEvent struct {
 	Kind     string    `json:"kind"`
 	Actor    string    `json:"actor"`
 	Detail   string    `json:"detail"`
+	// Data is kind-specific detail as JSON text, e.g. the crash summary of an
+	// "exited" entry. Empty for most entries.
+	Data string `json:"data,omitempty"`
 }
 
 // DefaultWarningTemplate is the message shown to players before a planned restart.
@@ -123,6 +127,10 @@ func migrateAutomation() error {
 		if _, err := db.Exec(stmt); err != nil {
 			return err
 		}
+	}
+	if _, err := db.Exec(`ALTER TABLE server_events ADD COLUMN data TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column name") {
+		return err
 	}
 	_, err := db.Exec(`INSERT OR IGNORE INTO automation_settings (id, warning_template) VALUES (1, ?)`, DefaultWarningTemplate)
 	return err
@@ -277,8 +285,14 @@ func SaveAutomationSettings(s AutomationSettings) error {
 
 // AddServerEvent appends to a server's history, dropping the oldest past the cap.
 func AddServerEvent(serverID int, kind, actor, detail string) error {
-	if _, err := db.Exec(`INSERT INTO server_events (server_id, at, kind, actor, detail) VALUES (?, ?, ?, ?, ?)`,
-		serverID, time.Now().Unix(), kind, actor, detail); err != nil {
+	return AddServerEventData(serverID, kind, actor, detail, "")
+}
+
+// AddServerEventData records a history entry that carries structured detail as
+// JSON text alongside its one-line description.
+func AddServerEventData(serverID int, kind, actor, detail, data string) error {
+	if _, err := db.Exec(`INSERT INTO server_events (server_id, at, kind, actor, detail, data) VALUES (?, ?, ?, ?, ?, ?)`,
+		serverID, time.Now().Unix(), kind, actor, detail, data); err != nil {
 		return err
 	}
 	_, err := db.Exec(`
@@ -294,7 +308,7 @@ func ListServerEvents(serverID, limit int, before int64) ([]ServerEvent, error) 
 	if limit <= 0 || limit > maxEventsPerServer {
 		limit = 100
 	}
-	query := `SELECT id, server_id, at, kind, actor, detail FROM server_events WHERE server_id = ?`
+	query := `SELECT id, server_id, at, kind, actor, detail, data FROM server_events WHERE server_id = ?`
 	args := []any{serverID}
 	if before > 0 {
 		query += ` AND id < ?`
@@ -312,7 +326,7 @@ func ListServerEvents(serverID, limit int, before int64) ([]ServerEvent, error) 
 	for rows.Next() {
 		var e ServerEvent
 		var at int64
-		if err := rows.Scan(&e.ID, &e.ServerID, &at, &e.Kind, &e.Actor, &e.Detail); err != nil {
+		if err := rows.Scan(&e.ID, &e.ServerID, &at, &e.Kind, &e.Actor, &e.Detail, &e.Data); err != nil {
 			return nil, err
 		}
 		e.At = time.Unix(at, 0).UTC()

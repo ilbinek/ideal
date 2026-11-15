@@ -81,6 +81,9 @@ type Report struct {
 	Detail      string
 	// Data is kind-specific extra detail, stored as JSON. May be nil.
 	Data any
+	// Excerpt is a few lines of log to show with the Discord notice. It is not
+	// stored on its own; keep what the inbox should show in Data.
+	Excerpt string
 }
 
 // Seams for tests.
@@ -130,6 +133,7 @@ func Raise(r Report) {
 			SubjectLabel: subjectLabels[r.SubjectType],
 			Subject:      r.SubjectName,
 			Detail:       r.Detail,
+			Excerpt:      r.Excerpt,
 			Warning:      r.Severity == SeverityWarning,
 		})
 	}

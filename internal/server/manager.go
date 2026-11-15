@@ -67,6 +67,7 @@ type Manager struct {
 	terminator      func(context.Context, *runningInstance, *serverOp) error
 	headlessStarter func(context.Context, int, int) error
 	watchInterval   time.Duration
+	serverLookup    func(int) (*database.Server, error)
 }
 
 type runningInstance struct {
@@ -76,7 +77,6 @@ type runningInstance struct {
 	proc           *managedProc
 	startedAt      time.Time
 	rptPath        string
-	sessionLog     *sessionLogWriter
 	sessionLogPath string
 	dockerMode     bool
 	containerID    string
@@ -517,13 +517,6 @@ func (m *Manager) resolveRPT(serverID int, gen uint64, startTime time.Time) {
 	m.broadcast()
 }
 
-func (m *Manager) closeInstanceLog(inst *runningInstance) {
-	if inst == nil || inst.sessionLog == nil {
-		return
-	}
-	_ = inst.sessionLog.Close()
-	inst.sessionLog = nil
-}
 
 // latestSessionLogPath returns the newest session-*.log under the instance logs dir.
 func latestSessionLogPath(slug string) string {
@@ -574,16 +567,6 @@ func (m *Manager) ActiveLogBasenames(serverID int) (session, rpt string) {
 	return session, rpt
 }
 
-// ReadProcessLog returns new stdout/stderr captured since offset.
-func (m *Manager) ReadProcessLog(serverID, offset int) (string, int) {
-	m.mu.Lock()
-	inst, ok := m.instances[serverID]
-	m.mu.Unlock()
-	if !ok || inst.sessionLog == nil {
-		return "", offset
-	}
-	return inst.sessionLog.ReadFrom(offset)
-}
 
 // ActiveSessionLogPath returns the on-disk session log for a running server.
 func (m *Manager) ActiveSessionLogPath(serverID int) string {

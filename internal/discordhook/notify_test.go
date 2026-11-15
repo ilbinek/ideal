@@ -21,6 +21,25 @@ func TestClipKeepsShortTextAndCutsLongText(t *testing.T) {
 	}
 }
 
+func TestCodeBlockFitsOneFieldAndKeepsTheEnd(t *testing.T) {
+	if codeBlock("  \n ") != "" {
+		t.Fatal("nothing to show means no block")
+	}
+	got := codeBlock("first\nsays ```oops``` here\nlast")
+	if got != "```\nfirst\nsays '''oops''' here\nlast\n```" {
+		t.Fatalf("got %q", got)
+	}
+
+	long := strings.Repeat("a", 3000) + "\nTHE END"
+	got = codeBlock(long)
+	if n := utf8.RuneCountInString(got); n > maxFieldLen {
+		t.Fatalf("block of %d characters does not fit a field of %d", n, maxFieldLen)
+	}
+	if !strings.HasSuffix(got, "THE END\n```") || !strings.HasPrefix(got, "```\n…") {
+		t.Fatalf("the end of the log must survive the cut: %q…%q", got[:12], got[len(got)-16:])
+	}
+}
+
 func TestScrubRemovesTheWebhookTokenFromErrors(t *testing.T) {
 	const hook = "https://discord.com/api/webhooks/123456/s3cr3t-token"
 
