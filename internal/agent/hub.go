@@ -81,6 +81,9 @@ type serverState struct {
 	// empty when Ideal did not see the launch.
 	cmdPassword string
 
+	// leaving notes the players Ideal is removing, for the player log.
+	leaving map[string]leavingMark
+
 	// Commands on their way to the game, and who waits for their results.
 	nextCmd uint64
 	pending []agentproto.Command
@@ -107,6 +110,10 @@ type Hub struct {
 
 	view atomic.Pointer[map[int]server.AgentStatus]
 
+	// wasRunning and lastPrune belong to the watch alone.
+	wasRunning map[int]bool
+	lastPrune  time.Time
+
 	// What the hub needs from the rest of Ideal; tests replace them.
 	now         func() time.Time
 	running     func(serverID int) (bool, time.Time)
@@ -127,10 +134,11 @@ var Default = newHub()
 
 func newHub() *Hub {
 	h := &Hub{
-		servers: map[int]*serverState{},
-		tokens:  map[string]int{},
-		now:     time.Now,
-		running: server.Default.Running,
+		servers:    map[int]*serverState{},
+		tokens:     map[string]int{},
+		wasRunning: map[int]bool{},
+		now:        time.Now,
+		running:    server.Default.Running,
 		broadcast: func() {
 			server.Default.Broadcast()
 		},
@@ -459,8 +467,15 @@ func (h *Hub) applyLocked(st *serverState, m agentproto.Message) (changed bool, 
 			p := st.roster[uid]
 			p.UID, p.Name, p.Headless = uid, name, strings.HasPrefix(uid, "HC")
 			st.roster[uid] = p
+			if !p.Headless {
+				id, mission := st.id, st.mission
+				after = func() { playerJoined(id, uid, name, mission, now) }
+			}
 		case "disconnected":
-			delete(st.roster, text(m.Data, 1))
+			uid := text(m.Data, 1)
+			delete(st.roster, uid)
+			id, reason := st.id, st.takeLeavingLocked(uid, now, database.LeftByThemselves)
+			after = func() { playerLeft(id, uid, reason, now) }
 		case "admin":
 			// ["admin", uid, name, loggedIn, votedIn]
 			if p, ok := st.roster[text(m.Data, 1)]; ok {
@@ -500,6 +515,19 @@ func (h *Hub) applyLocked(st *serverState, m agentproto.Message) (changed bool, 
 		}
 		if flag(m.Data, 1) {
 			st.roster, st.rosterNext = st.rosterNext, nil
+			// The whole list is in: the player log is brought in line with it.
+			id, mission := st.id, st.mission
+			roster := make([]Player, 0, len(st.roster))
+			for _, p := range st.roster {
+				roster = append(roster, p)
+			}
+			reasons := map[string]string{}
+			for uid := range st.leaving {
+				if _, still := st.roster[uid]; !still {
+					reasons[uid] = st.takeLeavingLocked(uid, now, "")
+				}
+			}
+			after = func() { reconcilePlayers(id, roster, mission, reasons, now) }
 		}
 
 	case "result":

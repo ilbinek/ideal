@@ -25,6 +25,7 @@ func (h *Hub) Start() error {
 	server.Default.SetAddon(h)
 	server.Default.AddStatusDecorator(h.decorate)
 	server.Default.SetPlayerCounter(h.PlayerCount)
+	h.closeStaleStays()
 	go h.watch()
 
 	ln, err := h.listen()
@@ -220,11 +221,24 @@ func (h *Hub) check() {
 	}
 	var after []func()
 
+	if now.Sub(h.lastPrune) >= pruneEvery {
+		h.lastPrune = now
+		after = append(after, h.prunePlayerLog)
+	}
+
 	h.mu.Lock()
 	for i := range servers {
 		srv := &servers[i]
 		running, startedAt := h.running(srv.ID)
 		st := h.servers[srv.ID]
+
+		// A server that has just stopped has nobody on it any more, whether
+		// or not its add-on ever reported in.
+		if was := h.wasRunning[srv.ID]; was && !running {
+			id := srv.ID
+			after = append(after, func() { everyoneLeft(id, database.LeftServerDown, now) })
+		}
+		h.wasRunning[srv.ID] = running
 
 		if !running {
 			// Stopped, or not started yet: a launch creates the state a

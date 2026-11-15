@@ -162,6 +162,9 @@ func migrate() error {
 	if err := migrateAgent(); err != nil {
 		return err
 	}
+	if err := migratePlayers(); err != nil {
+		return err
+	}
 	return migrateUsers()
 }
 

@@ -191,7 +191,12 @@ func (h *Hub) Kick(serverID int, uid string) (Player, error) {
 	if err != nil {
 		return p, err
 	}
-	return p, h.ServerCommand(serverID, "#kick "+uid)
+	h.markLeaving(serverID, uid, database.LeftKicked)
+	if err := h.ServerCommand(serverID, "#kick "+uid); err != nil {
+		h.unmarkLeaving(serverID, uid)
+		return p, err
+	}
+	return p, nil
 }
 
 // Ban puts a connected player on the game's own ban list (ban.txt in the
@@ -201,7 +206,9 @@ func (h *Hub) Ban(serverID int, uid string) (Player, error) {
 	if err != nil {
 		return p, err
 	}
+	h.markLeaving(serverID, uid, database.LeftBanned)
 	if err := h.ServerCommand(serverID, `#exec ban "`+uid+`"`); err != nil {
+		h.unmarkLeaving(serverID, uid)
 		return p, err
 	}
 	// The ban keeps them from coming back; this makes them leave now, in
