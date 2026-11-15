@@ -1,12 +1,12 @@
 package depot
 
 import (
-	"bufio"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -18,115 +18,87 @@ import (
 // directory. We therefore parse the actual destination from SteamCMD's
 // "Success. Downloaded item <id> to "<path>"" line and move it into
 // OutputDir/<id> so the rest of the pipeline is unchanged.
-func downloadSteamCmd(opts Options, progressChan chan<- ProgressUpdate) (string, error) {
+func downloadSteamCmd(ctx context.Context, opts Options, report func(ProgressUpdate)) error {
 	workshopID := opts.WorkshopID
-	log.Printf("[DEBUG] Starting SteamCMD download for workshop ID: %s", workshopID)
 
 	exeName := opts.SteamCmdPath
 	if exeName == "" {
 		exeName = "steamcmd"
 	}
-
 	// +login must precede +workshop_download_item.
-	cmd := exec.Command(
-		exeName,
+	args := []string{
 		"+login", opts.Username, opts.Password,
 		"+workshop_download_item", ArmaAppID, workshopID,
 		"+quit",
-	)
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", fmt.Errorf("failed to create stdout pipe: %w", err)
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return "", fmt.Errorf("failed to create stderr pipe: %w", err)
 	}
 
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("failed to start steamcmd: %w", err)
+	var downloadedPath, failMsg string
+	runErr := runTool(ctx, exeName, args, func(line string) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			return
+		}
+		log.Printf("[STEAMCMD] %s", line)
+		u, path, fail := steamCmdLine(line)
+		if u.Stage != "" {
+			report(u)
+		}
+		if path != "" {
+			downloadedPath = path
+		}
+		if fail != "" {
+			failMsg = fail
+		}
+	})
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-
-	// Parse output synchronously: capture the downloaded path and emit stages.
-	downloadedPath, failMsg := parseSteamCmdOutput(stdout, stderr, progressChan)
+	if errors.Is(runErr, ErrTool) {
+		return fmt.Errorf("steamcmd: %w", runErr)
+	}
 
 	// SteamCMD exit codes are unreliable, so success is judged by whether we
 	// captured a destination path that actually exists on disk.
-	waitErr := cmd.Wait()
-
 	if downloadedPath == "" || !dirExists(downloadedPath) {
 		msg := "SteamCMD did not report a downloaded item"
 		if failMsg != "" {
 			msg = failMsg
-		} else if waitErr != nil {
-			msg = fmt.Sprintf("steamcmd exited with error: %v", waitErr)
+		} else if runErr != nil {
+			msg = fmt.Sprintf("steamcmd exited with error: %v", runErr)
 		}
-		if progressChan != nil {
-			progressChan <- ProgressUpdate{Stage: "error", Message: msg}
-		}
-		return "", fmt.Errorf("steamcmd download failed: %s", msg)
+		return fmt.Errorf("steamcmd download failed: %s", msg)
 	}
 
 	// Move the downloaded content into OutputDir/<id>.
 	modPath := filepath.Join(opts.OutputDir, workshopID)
-	if progressChan != nil {
-		progressChan <- ProgressUpdate{Stage: "downloading", Message: "Moving files into place...", Percentage: 95}
-	}
+	report(ProgressUpdate{Stage: "downloading", Message: "Moving files into place...", Percentage: 95})
 	if err := os.RemoveAll(modPath); err != nil {
-		return "", fmt.Errorf("failed to remove existing mod directory: %w", err)
+		return fmt.Errorf("failed to remove existing mod directory: %w", err)
 	}
 	if err := moveDir(downloadedPath, modPath); err != nil {
-		if progressChan != nil {
-			progressChan <- ProgressUpdate{Stage: "error", Message: "Failed to move downloaded files: " + err.Error()}
-		}
-		return "", fmt.Errorf("failed to move steamcmd output: %w", err)
+		return fmt.Errorf("failed to move steamcmd output: %w", err)
 	}
-
-	log.Printf("[DEBUG] SteamCMD download complete for %s -> %s", workshopID, modPath)
-	if progressChan != nil {
-		progressChan <- ProgressUpdate{Stage: "complete", Message: "Download complete", Percentage: 100}
-	}
-	return modPath, nil
+	return nil
 }
 
-// parseSteamCmdOutput scans SteamCMD output, emits coarse stage progress, and
-// returns the captured download path (if any) and a failure message (if any).
-func parseSteamCmdOutput(stdout, stderr io.Reader, progressChan chan<- ProgressUpdate) (downloadedPath, failMsg string) {
-	scanner := bufio.NewScanner(io.MultiReader(stdout, stderr))
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-
-	send := func(u ProgressUpdate) {
-		if progressChan != nil {
-			progressChan <- u
-		}
+// steamCmdLine reads one line of SteamCMD output: a stage to report, the
+// folder a finished download was put in, or a line that says why it failed.
+func steamCmdLine(line string) (u ProgressUpdate, downloadedPath, failMsg string) {
+	switch {
+	case strings.Contains(line, "Logging in user"):
+		u = ProgressUpdate{Stage: "logging_in", Message: "Logging into Steam..."}
+	case strings.Contains(line, "Connecting anonymously") || strings.Contains(line, "Waiting for user info"):
+		u = ProgressUpdate{Stage: "connecting", Message: "Connecting to Steam..."}
+	case strings.Contains(line, "Downloading item"):
+		u = ProgressUpdate{Stage: "downloading", Message: "Downloading...", Percentage: 50}
+	case strings.Contains(line, "Success. Downloaded item"):
+		downloadedPath = extractQuotedPath(line)
+	case strings.Contains(line, "ERROR! Download item") || (strings.Contains(line, "Download item") && strings.Contains(line, "failed")):
+		failMsg = line
+	case strings.Contains(line, "FAILED login") || strings.Contains(line, "Login Failure"):
+		failMsg = line
 	}
-
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		log.Printf("[STEAMCMD] %s", line)
-
-		switch {
-		case strings.Contains(line, "Logging in user"):
-			send(ProgressUpdate{Stage: "logging_in", Message: "Logging into Steam..."})
-		case strings.Contains(line, "Connecting anonymously") || strings.Contains(line, "Waiting for user info"):
-			send(ProgressUpdate{Stage: "connecting", Message: "Connecting to Steam..."})
-		case strings.Contains(line, "Downloading item"):
-			send(ProgressUpdate{Stage: "downloading", Message: "Downloading...", Percentage: 50})
-		case strings.Contains(line, "Success. Downloaded item"):
-			if p := extractQuotedPath(line); p != "" {
-				downloadedPath = p
-			}
-		case strings.Contains(line, "ERROR! Download item") || (strings.Contains(line, "Download item") && strings.Contains(line, "failed")):
-			failMsg = line
-		case strings.Contains(line, "FAILED login") || strings.Contains(line, "Login Failure"):
-			failMsg = line
-		}
-	}
-	return downloadedPath, failMsg
+	return u, downloadedPath, failMsg
 }
 
 // extractQuotedPath returns the text inside the first pair of double quotes,

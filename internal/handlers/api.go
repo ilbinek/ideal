@@ -585,7 +585,7 @@ func modDeleteBlocker(mod *database.Mod) error {
 		return &busyError{fmt.Sprintf("%s is loaded by a running server (%s). Stop it first.", mod.Name, serverNames(running))}
 	}
 	if queue.Default.IsPending(mod.ID) {
-		return &busyError{fmt.Sprintf("%s is being downloaded. Wait until that has finished.", mod.Name)}
+		return &busyError{fmt.Sprintf("%s is in the download queue. Cancel its download first.", mod.Name)}
 	}
 	return nil
 }

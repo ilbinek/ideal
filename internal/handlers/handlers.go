@@ -94,6 +94,12 @@ func APIHandler() http.Handler {
 
 	// Download queue — mods role
 	mux.HandleFunc("POST /api/downloads/enqueue", apiMods(EnqueueDownloadsHandler))
+	mux.HandleFunc("POST /api/downloads/cancel-all", apiMods(CancelAllDownloadsHandler))
+	mux.HandleFunc("POST /api/downloads/retry-failed", apiMods(RetryFailedDownloadsHandler))
+	mux.HandleFunc("POST /api/downloads/dismiss-failed", apiMods(DismissFailedDownloadsHandler))
+	mux.HandleFunc("POST /api/downloads/{modId}/cancel", apiMods(CancelDownloadHandler))
+	mux.HandleFunc("POST /api/downloads/{modId}/retry", apiMods(RetryDownloadHandler))
+	mux.HandleFunc("POST /api/downloads/{modId}/dismiss", apiMods(DismissDownloadHandler))
 	mux.HandleFunc("GET /api/downloads/status", apiMods(DownloadStatusHandler))
 	mux.HandleFunc("GET /api/downloads/stream", apiMods(DownloadStreamHandler))
 

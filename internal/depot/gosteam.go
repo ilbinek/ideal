@@ -2,6 +2,7 @@ package depot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -11,81 +12,90 @@ import (
 	"github.com/tbdevent/gosteam/pkg/workshop"
 )
 
-// GoSteamConfig tunes a built-in bulk download.
-type GoSteamConfig struct {
-	OutputDir         string // mods are placed at OutputDir/<WorkshopID>
-	MaxConcurrentMods int    // how many mods download at once (default 4)
-	MaxDownloads      int    // max concurrent chunk downloads across all mods (default 8)
+// ErrPermanent marks a download failure that trying again will not change: the
+// item does not exist, cannot be seen by this account, or is not a mod. Errors
+// that carry it match with errors.Is.
+var ErrPermanent = errors.New("will not succeed on a retry")
+
+type permanentError struct{ cause error }
+
+func (e *permanentError) Error() string        { return e.cause.Error() }
+func (e *permanentError) Unwrap() error        { return e.cause }
+func (e *permanentError) Is(target error) bool { return target == ErrPermanent }
+
+// Permanent wraps err so that it matches ErrPermanent.
+func Permanent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &permanentError{cause: err}
 }
 
-// DownloadBatchGoSteam downloads many workshop items concurrently over a single
-// logged-in session using the built-in gosteam library (delta-patched into
-// OutputDir/<WorkshopID>). Per-item lifecycle is streamed via onProgress, keyed
-// by the (string) workshop ID so callers can update their own per-mod state.
-//
-// The returned error is non-nil only for a batch-level failure (e.g. resolving
-// items failed before any download started); per-item failures are reported
-// through onProgress with Stage == "error".
-func DownloadBatchGoSteam(
+// GoSteam downloads Workshop items with the built-in library over one logged-in
+// Steam session, one call per item. Calls may run side by side; the limit on
+// chunk downloads holds across all of them.
+type GoSteam struct {
+	sess *client.Session
+	d    *downloader.Downloader
+}
+
+// NewGoSteam prepares downloads over sess into outputDir/<workshop id>.
+// onProgress is called from the downloading goroutines, possibly several at
+// once, with the item's Workshop id.
+func NewGoSteam(
 	ctx context.Context,
 	sess *client.Session,
 	store *state.Store,
-	workshopIDs []string,
-	cfg GoSteamConfig,
+	outputDir string,
+	maxChunkDownloads int,
 	onProgress func(workshopID string, u ProgressUpdate),
-) error {
-	ids := make([]uint64, 0, len(workshopIDs))
-	for _, w := range workshopIDs {
-		id, err := strconv.ParseUint(w, 10, 64)
-		if err != nil {
-			// Surface the bad id to its own row and skip it.
-			if onProgress != nil {
-				onProgress(w, ProgressUpdate{Stage: "error", Message: "invalid workshop id"})
-			}
-			continue
-		}
-		ids = append(ids, id)
+) (*GoSteam, error) {
+	if maxChunkDownloads <= 0 {
+		maxChunkDownloads = 8
 	}
-	if len(ids) == 0 {
-		return nil
-	}
-
-	maxMods := cfg.MaxConcurrentMods
-	if maxMods <= 0 {
-		maxMods = 4
-	}
-	maxDownloads := cfg.MaxDownloads
-	if maxDownloads <= 0 {
-		maxDownloads = 8
-	}
-
 	d, err := downloader.New(ctx, sess, store, downloader.Config{
-		AppID:             workshop.Arma3AppID,
-		OutDir:            cfg.OutputDir,
-		MaxConcurrentMods: maxMods,
-		MaxDownloads:      maxDownloads,
-		Prune:             true,
+		AppID:        workshop.Arma3AppID,
+		OutDir:       outputDir,
+		MaxDownloads: maxChunkDownloads,
+		Prune:        true,
 		OnProgress: func(p downloader.Progress) {
-			if onProgress == nil {
+			// How an item ended is what Download returns; only the way there
+			// is reported from here.
+			if onProgress == nil || p.Phase == downloader.PhaseCompleted || p.Phase == downloader.PhaseFailed {
 				return
 			}
 			onProgress(strconv.FormatUint(p.Item.PubFileID, 10), goSteamProgress(p))
 		},
 	})
 	if err != nil {
-		return fmt.Errorf("init gosteam downloader: %w", err)
+		return nil, fmt.Errorf("init gosteam downloader: %w", err)
 	}
-
-	if _, err := d.Download(ctx, ids); err != nil {
-		// Resolve-level failure: nothing downloaded. Item failures already
-		// surfaced via onProgress, so only report a genuine batch error.
-		return fmt.Errorf("gosteam download: %w", err)
-	}
-	return nil
+	return &GoSteam{sess: sess, d: d}, nil
 }
 
-// goSteamProgress maps a gosteam progress event onto the existing ProgressUpdate
-// protocol so the queue/SSE pipeline is unchanged.
+// Session returns the Steam session these downloads run over.
+func (g *GoSteam) Session() *client.Session { return g.sess }
+
+// Download fetches one Workshop item and returns when it is complete, has
+// failed or ctx was cancelled. A failure that matches ErrPermanent is about
+// the item itself; any other may be a passing one.
+func (g *GoSteam) Download(ctx context.Context, workshopID string) error {
+	id, err := strconv.ParseUint(workshopID, 10, 64)
+	if err != nil || id == 0 {
+		return Permanent(fmt.Errorf("%q is not a Workshop id", workshopID))
+	}
+	item, err := g.d.ResolveOne(ctx, id)
+	if err != nil {
+		if errors.Is(err, workshop.ErrUnavailable) {
+			return Permanent(err)
+		}
+		return err
+	}
+	_, err = g.d.DownloadItem(ctx, item)
+	return err
+}
+
+// goSteamProgress maps a gosteam progress event onto ProgressUpdate.
 func goSteamProgress(p downloader.Progress) ProgressUpdate {
 	switch p.Phase {
 	case downloader.PhaseStarted:
@@ -93,14 +103,6 @@ func goSteamProgress(p downloader.Progress) ProgressUpdate {
 	case downloader.PhaseDownloading:
 		pct := p.Percent()
 		return ProgressUpdate{Stage: "downloading", Message: fmt.Sprintf("Downloading: %.1f%%", pct), Percentage: pct}
-	case downloader.PhaseCompleted:
-		return ProgressUpdate{Stage: "complete", Message: "Download complete", Percentage: 100}
-	case downloader.PhaseFailed:
-		msg := "Download failed"
-		if p.Err != nil {
-			msg = p.Err.Error()
-		}
-		return ProgressUpdate{Stage: "error", Message: msg, Error: p.Err}
 	default:
 		return ProgressUpdate{Stage: "downloading"}
 	}

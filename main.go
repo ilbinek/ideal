@@ -13,9 +13,11 @@ import (
 	"arma3modmanager/internal/auth"
 	"arma3modmanager/internal/automation"
 	"arma3modmanager/internal/config"
+	"arma3modmanager/internal/contentver"
 	"arma3modmanager/internal/database"
 	"arma3modmanager/internal/handlers"
 	"arma3modmanager/internal/problems"
+	"arma3modmanager/internal/queue"
 	"arma3modmanager/internal/server"
 	"arma3modmanager/internal/steam"
 	"arma3modmanager/internal/updatecheck"
@@ -53,6 +55,10 @@ func main() {
 
 	server.Init()
 
+	// Nothing downloads yet, so whatever is in the staging folder was left by a
+	// download that the last exit cut short. It would block the next one.
+	contentver.ClearAllStaging()
+
 	updatecheck.Default.Start()
 	appupdate.Default.Start()
 
@@ -67,6 +73,8 @@ func main() {
 	// A working Steam session ends the "Steam login needed" problem, however it
 	// came about.
 	steam.Default.SetLoggedInHook(func() {
+		// Downloads that were waiting for a login can go ahead.
+		queue.Default.Resume()
 		problems.Resolve(problems.KindSteamLogin, problems.SubjectSteam, 0)
 	})
 
@@ -74,6 +82,10 @@ func main() {
 	if err := utils.EnsureAddonsDirectory(); err != nil {
 		log.Fatal("Failed to create addons directory:", err)
 	}
+
+	// Take up the downloads that were waiting when Ideal last stopped, and show
+	// again the ones that had failed.
+	queue.Default.Restore()
 
 	if !auth.PasswordIsSet() {
 		log.Printf("[IDEAL] No admin password has been set. Open the web UI to set one.\n" +
