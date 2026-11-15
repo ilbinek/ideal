@@ -156,3 +156,62 @@ func TestChainDockerAlwaysCleansUp(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestChainAddonGoesFirst(t *testing.T) {
+	done := make(chan struct{})
+	c, calls := recordedChain(done)
+	c.agentWait = time.Hour
+	c.agentShutdown = func() bool {
+		*calls = append(*calls, "addon")
+		close(done) // the game shuts down as asked
+		return true
+	}
+	if err := c.run(context.Background(), notForced); err != nil {
+		t.Fatal(err)
+	}
+	assertCalls(t, *calls, "addon")
+}
+
+func TestChainAddonUnreachableFallsBackToRcon(t *testing.T) {
+	done := make(chan struct{})
+	c, calls := recordedChain(done)
+	c.agentWait = time.Hour // must not be waited on: nothing was asked
+	c.agentShutdown = func() bool { *calls = append(*calls, "addon"); return false }
+	c.rconShutdown = func() bool {
+		*calls = append(*calls, "rcon")
+		close(done)
+		return true
+	}
+	if err := c.run(context.Background(), notForced); err != nil {
+		t.Fatal(err)
+	}
+	assertCalls(t, *calls, "addon", "rcon")
+}
+
+func TestChainAddonAskedButServerStaysSkipsRcon(t *testing.T) {
+	// The game said it would shut down and did not. RCON would ask the same
+	// thing of the same game; the next step is the OS.
+	c, calls := recordedChain(make(chan struct{}))
+	c.agentWait = 20 * time.Millisecond
+	c.agentShutdown = func() bool { *calls = append(*calls, "addon"); return true }
+	if err := c.run(context.Background(), notForced); err != nil {
+		t.Fatal(err)
+	}
+	assertCalls(t, *calls, "addon", "close", "kill")
+}
+
+func TestChainAddonAnswerLostButServerGone(t *testing.T) {
+	// #shutdown can end the process before its answer leaves. The add-on step
+	// then reports failure, but there is nothing left to stop.
+	done := make(chan struct{})
+	c, calls := recordedChain(done)
+	c.agentShutdown = func() bool {
+		*calls = append(*calls, "addon")
+		close(done)
+		return false
+	}
+	if err := c.run(context.Background(), notForced); err != nil {
+		t.Fatal(err)
+	}
+	assertCalls(t, *calls, "addon")
+}

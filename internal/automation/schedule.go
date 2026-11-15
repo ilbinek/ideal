@@ -248,17 +248,18 @@ func (c *Coordinator) pruneWarned(now time.Time) {
 
 func (c *Coordinator) sendWarning(serverID int, message string, minutes int) {
 	c.spawn(func() {
-		err := c.ops.SendRConMessage(serverID, message)
-		c.post(event{warning: &warningResult{serverID: serverID, minutes: minutes, err: err}})
+		via, err := c.ops.WarnPlayers(serverID, message)
+		c.post(event{warning: &warningResult{serverID: serverID, minutes: minutes, via: via, err: err}})
 	})
 }
 
 func (c *Coordinator) onWarningResult(r warningResult) {
 	switch {
 	case r.err == nil:
-		addEvent(r.serverID, database.EventWarningSent, fmt.Sprintf("%d minute(s) before the restart", r.minutes))
-	case server.IsRConUnavailable(r.err):
-		// Routine on servers without BattlEye: they restart without warning.
+		addEvent(r.serverID, database.EventWarningSent, fmt.Sprintf("%d minute(s) before the restart, through %s", r.minutes, r.via))
+	case server.CannotReachPlayers(r.err):
+		// Routine on a server without the add-on and without RCON: it
+		// restarts without warning.
 	default:
 		log.Printf("[AUTOMATION] warning players on server %d: %v", r.serverID, r.err)
 	}

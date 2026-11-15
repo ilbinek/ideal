@@ -39,9 +39,10 @@ const (
 	AgentFrozen      = "frozen"      // a mission runs but the game loop has gone quiet
 )
 
-// LaunchAddon is something that rides along when a server is launched: the
-// server add-on. The manager asks it, and never needs to know what it is.
-type LaunchAddon interface {
+// Addon is the server add-on as the manager sees it: something that rides
+// along when a server is launched, and through which a running server can be
+// spoken to. The manager asks it, and never needs to know what it is.
+type Addon interface {
 	// ServerMod returns the folder, relative to the server's own folder, that
 	// goes into -serverMod for this server, or "" for none.
 	ServerMod(srv *database.Server) string
@@ -50,16 +51,22 @@ type LaunchAddon interface {
 	// per launch, right before the process is started. On an error the server
 	// is started without the add-on.
 	Prepare(srv *database.Server, instanceDir string) (env []string, err error)
+	// Tell shows a message to the players. tried is false when the add-on is
+	// in no position to: not connected, or no mission is running.
+	Tell(serverID int, message string) (tried bool, err error)
+	// Shutdown asks the game to shut itself down, and reports whether the
+	// game said it would.
+	Shutdown(serverID int) bool
 }
 
-// SetLaunchAddon registers the add-on. Call it before servers are started.
-func (m *Manager) SetLaunchAddon(addon LaunchAddon) {
+// SetAddon registers the add-on. Call it before servers are started.
+func (m *Manager) SetAddon(addon Addon) {
 	m.hookMu.Lock()
 	defer m.hookMu.Unlock()
 	m.addon = addon
 }
 
-func (m *Manager) launchAddon() LaunchAddon {
+func (m *Manager) launchAddon() Addon {
 	m.hookMu.Lock()
 	defer m.hookMu.Unlock()
 	return m.addon

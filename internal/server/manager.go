@@ -76,7 +76,7 @@ type Manager struct {
 
 	statusDecorators []func(*StatusSnapshot)
 	playerCounter    func(serverID int) (count int, known bool)
-	addon            LaunchAddon
+	addon            Addon
 	resumingStops    map[int]bool
 
 	// Test seams; nil means the real implementation.

@@ -13,8 +13,9 @@ import (
 // How long each graceful step gets before the next one. Missions can take a while
 // to wind down, so these err on the generous side; Force stop skips them.
 const (
-	rconStopWait = 45 * time.Second
-	osCloseWait  = 30 * time.Second
+	agentStopWait = 45 * time.Second
+	rconStopWait  = 45 * time.Second
+	osCloseWait   = 30 * time.Second
 
 	rconAttempts = 2
 	rconTimeout  = time.Second // per attempt, so an RCON failure costs under 3s
@@ -23,6 +24,11 @@ const (
 // stopChain is the escalating shutdown: ask nicely, then close it, then kill it.
 type stopChain struct {
 	done <-chan struct{}
+
+	// agentShutdown asks the game to shut down through the server add-on. It
+	// reports false when the add-on could not be asked, or the game said no.
+	agentShutdown func() bool
+	agentWait     time.Duration
 
 	// rconShutdown sends #shutdown, reporting false when RCON isn't available.
 	rconShutdown func() bool
@@ -43,7 +49,22 @@ type stopChain struct {
 
 // run works through the chain. Cancelling ctx (Force stop) jumps to the hard kill.
 func (c stopChain) run(ctx context.Context, forced func() bool) error {
-	if !forced() && ctx.Err() == nil && c.rconShutdown != nil && c.rconShutdown() {
+	asked := false
+	if !forced() && ctx.Err() == nil && c.agentShutdown != nil && c.agentShutdown() {
+		if c.waitExit(ctx, c.agentWait) {
+			return c.finish()
+		}
+		// The game took the request and is still there. RCON would only ask
+		// it the same thing again.
+		asked = true
+	}
+	// The add-on's answer to a shutdown can be lost, because the process it
+	// would come from is ending. Then the server is gone although nothing
+	// said so.
+	if c.exited() {
+		return c.finish()
+	}
+	if !asked && !forced() && ctx.Err() == nil && c.rconShutdown != nil && c.rconShutdown() {
 		if c.waitExit(ctx, c.rconWait) {
 			return c.finish()
 		}
@@ -54,6 +75,16 @@ func (c stopChain) run(ctx context.Context, forced func() bool) error {
 		}
 	}
 	return c.hardKill(forced() || ctx.Err() != nil)
+}
+
+// exited reports whether the process is gone already.
+func (c stopChain) exited() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c stopChain) waitExit(ctx context.Context, d time.Duration) bool {
@@ -124,9 +155,48 @@ func IsRConUnavailable(err error) bool {
 	return errors.Is(err, errRConUnavailable)
 }
 
-// SendRConMessage is on the Manager too, so callers can depend on an interface.
-func (m *Manager) SendRConMessage(serverID int, message string) error {
-	return SendRConMessage(serverID, message)
+// The ways a message gets to a server's players.
+const (
+	ViaAddon = "the server add-on"
+	ViaRCon  = "RCON"
+)
+
+var errCannotReachPlayers = errors.New("neither the server add-on nor RCON can reach this server's players")
+
+// CannotReachPlayers reports whether an error just means there is no way to
+// talk to a server's players: its add-on is not connected or no mission runs,
+// and it has no RCON. That is routine, not a failure.
+func CannotReachPlayers(err error) bool {
+	return errors.Is(err, errCannotReachPlayers)
+}
+
+// rconMessage is SendRConMessage; tests replace it.
+var rconMessage = SendRConMessage
+
+// WarnPlayers shows a message to everyone on a server: through the server
+// add-on when it is connected and a mission runs, over RCON otherwise. via
+// says which of the two carried it.
+func (m *Manager) WarnPlayers(serverID int, message string) (via string, err error) {
+	var addonErr error
+	if addon := m.launchAddon(); addon != nil {
+		tried, err := addon.Tell(serverID, message)
+		if err == nil {
+			return ViaAddon, nil
+		}
+		if tried {
+			addonErr = err
+		}
+	}
+	err = rconMessage(serverID, message)
+	switch {
+	case err == nil:
+		return ViaRCon, nil
+	case !IsRConUnavailable(err):
+		return "", err
+	case addonErr != nil:
+		return "", addonErr
+	}
+	return "", errCannotReachPlayers
 }
 
 func chainForInstance(inst *runningInstance, srv *database.Server) stopChain {
@@ -134,6 +204,16 @@ func chainForInstance(inst *runningInstance, srv *database.Server) stopChain {
 		done:      inst.proc.done,
 		rconWait:  rconStopWait,
 		closeWait: osCloseWait,
+	}
+	if addon := Default.launchAddon(); addon != nil {
+		chain.agentWait = agentStopWait
+		chain.agentShutdown = func() bool {
+			if !addon.Shutdown(inst.serverID) {
+				return false
+			}
+			log.Printf("[SERVER] asked server %d to shut down through its add-on", inst.serverID)
+			return true
+		}
 	}
 	if srv != nil {
 		chain.rconShutdown = func() bool { return sendRConShutdown(srv) }

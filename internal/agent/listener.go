@@ -22,7 +22,7 @@ import (
 // which servers get their add-on at launch and their status shows it. Call it
 // once, after the servers still running from before have been taken up again.
 func (h *Hub) Start() error {
-	server.Default.SetLaunchAddon(h)
+	server.Default.SetAddon(h)
 	server.Default.AddStatusDecorator(h.decorate)
 	server.Default.SetPlayerCounter(h.PlayerCount)
 	go h.watch()

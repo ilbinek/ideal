@@ -27,7 +27,7 @@ type serverOps interface {
 	RestartPlanned(serverID int, guard func() error) (attempted bool, err error)
 	Running(serverID int) (running bool, startedAt time.Time)
 	CurrentOp(serverID int) server.OpKind
-	SendRConMessage(serverID int, message string) error
+	WarnPlayers(serverID int, message string) (via string, err error)
 }
 
 type startSource int
@@ -70,7 +70,9 @@ type actionResult struct {
 type warningResult struct {
 	serverID int
 	minutes  int
-	err      error
+	// via is what carried the message to the players.
+	via string
+	err error
 }
 
 // statusView is what status snapshots show. Replaced whole, read without locks.
@@ -94,9 +96,9 @@ type serverStatus struct {
 // Coordinator carries out automation. One goroutine owns its state; anything slow
 // runs in a short-lived action goroutine that reports back as an event.
 type Coordinator struct {
-	ops    serverOps
-	now    func() time.Time
-	spawn  func(func())
+	ops   serverOps
+	now   func() time.Time
+	spawn func(func())
 	// notify reports a problem with a server. It must not block.
 	notify func(report)
 
@@ -121,12 +123,12 @@ var Default = newCoordinator(server.Default, time.Now)
 
 func newCoordinator(ops serverOps, now func() time.Time) *Coordinator {
 	return &Coordinator{
-		ops:      ops,
-		now:      now,
-		spawn:    func(fn func()) { go fn() },
-		notify:   raiseProblem,
-		events:   make(chan event, 256),
-		retries:  make(map[int]time.Time),
+		ops:        ops,
+		now:        now,
+		spawn:      func(fn func()) { go fn() },
+		notify:     raiseProblem,
+		events:     make(chan event, 256),
+		retries:    make(map[int]time.Time),
 		inflight:   make(map[int]bool),
 		warned:     make(map[warnKey]bool),
 		emptySince: make(map[int]time.Time),

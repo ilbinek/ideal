@@ -64,11 +64,11 @@ func (o *fakeOps) Running(id int) (bool, time.Time) {
 
 func (o *fakeOps) CurrentOp(int) server.OpKind { return "" }
 
-func (o *fakeOps) SendRConMessage(id int, message string) error {
+func (o *fakeOps) WarnPlayers(id int, message string) (string, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.messages = append(o.messages, message)
-	return o.sayErr
+	return server.ViaAddon, o.sayErr
 }
 
 type harness struct {

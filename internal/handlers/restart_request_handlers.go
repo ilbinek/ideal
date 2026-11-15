@@ -22,7 +22,7 @@ const restartCancelledMessage = "The server restart has been called off"
 var (
 	serverRunning = func(id int) bool { running, _ := server.Default.Running(id); return running }
 	serverPlayers = func(id int) (int, bool) { return server.Default.PlayerCount(id) }
-	tellPlayers   = func(id int, message string) error { return server.Default.SendRConMessage(id, message) }
+	tellPlayers   = func(id int, message string) error { _, err := server.Default.WarnPlayers(id, message); return err }
 )
 
 func recordRequest(serverID int, kind string, r *http.Request, detail string) {
@@ -112,9 +112,9 @@ func CancelRequestedRestartHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	recordRequest(id, database.EventRestartCancelled, r, "")
 	if a.AdhocRestartAt > 0 && serverRunning(id) {
-		// Not waited for: a server without RCON simply does not hear it.
+		// Not waited for: a server that cannot be spoken to simply does not hear it.
 		go func() {
-			if err := tellPlayers(id, restartCancelledMessage); err != nil && !server.IsRConUnavailable(err) {
+			if err := tellPlayers(id, restartCancelledMessage); err != nil && !server.CannotReachPlayers(err) {
 				log.Printf("[SERVER] telling players of server %d that the restart is off: %v", id, err)
 			}
 		}()
