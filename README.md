@@ -217,6 +217,10 @@ A release build knows its own version (shown at the bottom of the sidebar) and a
 
 Default ports per server: game `2302`, Steam query `2303` (Steam defaults to game port + 1 if omitted).
 
+**Editing a server.** Each tab that can be edited has its own Save button, enabled only while something is unsaved, and saving says whether it worked. Leaving a tab, the page or the browser tab with unsaved changes asks first, as does opening another file on the Config tab. The open tab is part of the address (`/servers/3?tab=mods`), so a reload or a shared link lands on it.
+
+**Mods tab.** *Add mods* opens a picker over the mod catalog with a search box: tick as many as you need and choose how they are loaded. The list is the load order, top first; drag a row by its handle or use the arrows to move it. Nothing changes on the server until **Save & provision**.
+
 **Duplicate** (server header, full admins) makes an independent copy under a new name — e.g. to test new addons without touching the live setup. It copies all settings (automation toggles start switched off, though the schedule is kept, so a copy doesn't start or restart itself), the mod list (incl. server-only / optional flags), custom keys, server admins, headless clients, `server.cfg`/`basic.cfg`, profiles and missions. Ports are shifted by the next free multiple of 100 (e.g. `2302` → `2402`, BattlEye `RConPort` likewise) and the copy's `server.cfg` hostname is set to the new name. Logs, crash dumps, caches and generated folders (`mods/`, `keys/`, …) are not copied; they are rebuilt on provision.
 
 After Ideal restarts, transitional statuses are reconciled (e.g. a stuck `stopping` after a reboot becomes `stopped` when the process is gone). Servers still running are picked back up, once Ideal has checked that the recorded process really is that server and not something else that reused its PID.
