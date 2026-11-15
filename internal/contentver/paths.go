@@ -69,16 +69,43 @@ func LinkStagingTarget(workshopID, genDir string) error {
 	if err != nil {
 		return err
 	}
+	// What is there is a link when the built-in downloader was the last to use
+	// it, and a real folder when an external tool was: those replace the link
+	// with a folder of their own. RemoveAll removes either, and takes a link
+	// away without touching what it points at.
 	if _, err := os.Lstat(link); err == nil {
-		_ = os.Remove(link)
+		if err := os.RemoveAll(link); err != nil {
+			return fmt.Errorf("clear old staging entry: %w", err)
+		}
 	}
 	return os.Symlink(absGen, link)
 }
 
-// ClearStaging removes the staging symlink for a workshop item.
+// ClearStaging removes the staging entry for a workshop item, link or folder.
 func ClearStaging(workshopID string) {
+	if !ValidWorkshopID(workshopID) {
+		return
+	}
 	link := filepath.Join(StagingRoot(), workshopID)
-	_ = os.Remove(link)
+	if err := os.RemoveAll(link); err != nil {
+		log.Printf("[CONTENTVER] could not clear staging entry %s: %v", link, err)
+	}
+}
+
+// ClearAllStaging empties the staging folder. Nothing downloads while Ideal
+// starts, so whatever is in there was left by a download that a crash or a
+// restart cut short, and would be in the way of the next one.
+func ClearAllStaging() {
+	entries, err := os.ReadDir(StagingRoot())
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		path := filepath.Join(StagingRoot(), e.Name())
+		if err := os.RemoveAll(path); err != nil {
+			log.Printf("[CONTENTVER] could not clear staging entry %s: %v", path, err)
+		}
+	}
 }
 
 // BranchRoot returns the absolute branch install root (holds generation folders).

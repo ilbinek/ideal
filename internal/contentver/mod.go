@@ -48,11 +48,19 @@ func PrepareModDownload(modID int, workshopID string) (generation int, err error
 		}
 	}
 
+	// From here on a new generation exists on disk. The caller is only told
+	// its number on success, so a failure has to take it away again here.
+	discard := func() {
+		_ = os.RemoveAll(ModGenerationDir(workshopID, generation))
+		_ = database.DeleteModGeneration(modID, generation)
+	}
 	rel := RelativeGenerationPath(database.ContentKindMod, workshopID, generation)
 	if err := database.UpsertModGeneration(modID, generation, rel, false); err != nil {
+		discard()
 		return 0, err
 	}
 	if err := LinkStagingTarget(workshopID, ModGenerationDir(workshopID, generation)); err != nil {
+		discard()
 		return 0, fmt.Errorf("staging symlink: %w", err)
 	}
 	ProtectModGeneration(modID, generation)
@@ -70,6 +78,10 @@ func AbortModDownload(modID int, workshopID string, generation int) {
 	_ = os.RemoveAll(ModGenerationDir(workshopID, generation))
 	_ = os.RemoveAll(AddonsGenerationDir(workshopID, generation))
 	_ = database.DeleteModGeneration(modID, generation)
+	// A first download that failed leaves the mod's folders empty. Remove
+	// fails on a folder that still holds another generation, as it should.
+	_ = os.Remove(ModRoot(workshopID))
+	_ = os.Remove(filepath.Join(utils.AddonsRoot(), strings.ToLower(workshopID)))
 }
 
 // FinalizeModDownload marks the generation current, rebuilds its addons mirror,
