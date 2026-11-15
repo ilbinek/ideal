@@ -384,4 +384,7 @@ var instanceSkipEntries = map[string]bool{
 	"profiles": true, "keys": true, "mpmissions": true,
 	"mods": true, "servermods": true, "logs": true, "localmods": true,
 	"server.cfg": true, "basic.cfg": true,
+	// The server add-on's folder, and the game's own ban list: both belong to
+	// the server, whatever a branch folder may hold under these names.
+	"ideal_agent": true, "ban.txt": true,
 }

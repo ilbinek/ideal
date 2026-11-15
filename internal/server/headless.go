@@ -254,7 +254,7 @@ func (m *Manager) startHeadlessCtx(ctx context.Context, serverID, slot int) erro
 		_ = sessionFile.Close()
 		pid, proc, startErr = execDockerHeadless(serverID, launch.Binary, launch.Args, launch.WorkingDir, sessionLogPath)
 	} else {
-		proc, startErr = startProcess(launch.Binary, launch.Args, launch.WorkingDir, sessionFile)
+		proc, startErr = startProcess(launch.Binary, launch.Args, launch.WorkingDir, sessionFile, nil)
 		// The client writes with its own handle from here on.
 		_ = sessionFile.Close()
 		if proc != nil {

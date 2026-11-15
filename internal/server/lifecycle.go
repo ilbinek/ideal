@@ -385,7 +385,15 @@ func (m *Manager) launchServer(ctx context.Context, serverID int) (*launchedServ
 		return nil, err
 	}
 
-	launch, err := BuildLaunchArgs(serverID)
+	// The add-on is set up before the arguments are built: when that fails,
+	// the server is started without it rather than with a -serverMod that
+	// points at a folder which is not there.
+	addonEnv, withAddon := m.prepareAddon(srv)
+	addonMod := ""
+	if withAddon {
+		addonMod = addonServerMod(srv)
+	}
+	launch, err := buildLaunchArgs(srv, addonMod)
 	if err != nil {
 		_, _ = database.ClearServerPins(serverID)
 		return nil, err
@@ -442,10 +450,10 @@ func (m *Manager) launchServer(ctx context.Context, serverID int) (*launchedServ
 		extraMounts := CollectDockerExtraMounts(serverID)
 		containerID, proc, startErr = startDockerServer(
 			serverID, launch.Binary, launch.Args, launch.WorkingDir, sessionLogPath,
-			srv.CPUAffinity, srv.MemoryLimitMB, extraMounts,
+			srv.CPUAffinity, srv.MemoryLimitMB, extraMounts, addonEnv,
 		)
 	} else {
-		proc, startErr = startProcess(launch.Binary, launch.Args, launch.WorkingDir, sessionFile)
+		proc, startErr = startProcess(launch.Binary, launch.Args, launch.WorkingDir, sessionFile, addonEnv)
 		// The server writes with its own handle from here on, so its log no
 		// longer depends on Ideal staying up.
 		_ = sessionFile.Close()

@@ -30,7 +30,7 @@ func dockerContainerName(serverID int) string {
 	return fmt.Sprintf("ideal-server-%d", serverID)
 }
 
-func startDockerServer(serverID int, binary string, args []string, workDir, sessionLogPath string, cpuAffinity string, memoryLimitMB int, extraMounts []string) (containerID string, proc *managedProc, err error) {
+func startDockerServer(serverID int, binary string, args []string, workDir, sessionLogPath string, cpuAffinity string, memoryLimitMB int, extraMounts []string, extraEnv []string) (containerID string, proc *managedProc, err error) {
 	return "", nil, fmt.Errorf("Docker isolation is only supported on Linux")
 }
 

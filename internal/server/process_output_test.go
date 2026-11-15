@@ -36,7 +36,7 @@ func TestProcessWritesItsLogWithoutIdeal(t *testing.T) {
 	}
 
 	t.Setenv("IDEAL_TEST_CHILD", "chatty")
-	proc, err := startProcess(os.Args[0], nil, "", file)
+	proc, err := startProcess(os.Args[0], nil, "", file, nil)
 	if err != nil {
 		file.Close()
 		t.Fatal(err)
@@ -74,7 +74,7 @@ func TestProcessWritesItsLogWithoutIdeal(t *testing.T) {
 // With no log file the process still runs; what it prints is discarded.
 func TestProcessWithoutALogFile(t *testing.T) {
 	t.Setenv("IDEAL_TEST_CHILD", "chatty")
-	proc, err := startProcess(os.Args[0], nil, "", nil)
+	proc, err := startProcess(os.Args[0], nil, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

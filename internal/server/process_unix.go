@@ -18,9 +18,13 @@ import (
 // that Ideal copies from. Its log therefore keeps being written while Ideal is
 // down or busy, and a full disk or a closed terminal on Ideal's side cannot
 // stall or kill it. With no output file, what it prints is discarded.
-func startProcess(binary string, args []string, workDir string, output *os.File) (*managedProc, error) {
+func startProcess(binary string, args []string, workDir string, output *os.File, extraEnv []string) (*managedProc, error) {
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = workDir
+	if len(extraEnv) > 0 {
+		// Ideal's own environment plus what this process is to know besides.
+		cmd.Env = append(os.Environ(), extraEnv...)
+	}
 	if output != nil {
 		cmd.Stdout = output
 		cmd.Stderr = output

@@ -24,7 +24,7 @@ func TestProcessRunningFalseAfterExit(t *testing.T) {
 
 // ping has no window, which is the "nothing to close" case the stop chain skips.
 func TestCloseProcessNoWindow(t *testing.T) {
-	proc, err := startProcess("ping", []string{"-n", "60", "127.0.0.1"}, "", nil)
+	proc, err := startProcess("ping", []string{"-n", "60", "127.0.0.1"}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestCloseProcessNoWindow(t *testing.T) {
 // A stop used to hold an os.FindProcess handle, which kept OpenProcess working
 // on the dead process, so every stop waited out its full timeout and then failed.
 func TestStopProcessReturnsPromptly(t *testing.T) {
-	proc, err := startProcess("ping", []string{"-n", "60", "127.0.0.1"}, "", nil)
+	proc, err := startProcess("ping", []string{"-n", "60", "127.0.0.1"}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestCloseProcessClosesRealWindow(t *testing.T) {
 		t.Skip("set IDEAL_TEST_GUI=1 to run; opens a window on the desktop")
 	}
 	script := `Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Application]::Run((New-Object Windows.Forms.Form))`
-	proc, err := startProcess("powershell", []string{"-NoProfile", "-Command", script}, "", nil)
+	proc, err := startProcess("powershell", []string{"-NoProfile", "-Command", script}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

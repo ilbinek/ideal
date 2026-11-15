@@ -19,12 +19,32 @@ type LaunchArgs struct {
 	WorkingDir     string   `json:"workingDir"`
 }
 
-// BuildLaunchArgs constructs launch arguments for a server instance.
+// BuildLaunchArgs constructs launch arguments for a server instance, as a
+// start would use them if the server add-on can be set up.
 func BuildLaunchArgs(serverID int) (*LaunchArgs, error) {
 	srv, err := database.GetServer(serverID)
 	if err != nil {
 		return nil, err
 	}
+	return buildLaunchArgs(srv, addonServerMod(srv))
+}
+
+// withAddon adds the server add-on's folder to the server mods. Last, so that
+// it sees everything the server's own server mods set up.
+func withAddon(serverModParam, addonMod string) string {
+	switch {
+	case addonMod == "":
+		return serverModParam
+	case serverModParam == "":
+		return addonMod
+	}
+	return serverModParam + ";" + addonMod
+}
+
+// buildLaunchArgs constructs the launch arguments. addonMod, when not empty,
+// is the server add-on's folder and is loaded as one more server mod.
+func buildLaunchArgs(srv *database.Server, addonMod string) (*LaunchArgs, error) {
+	serverID := srv.ID
 
 	branch, err := database.GetBranch(srv.BranchID)
 	if err != nil {
@@ -63,6 +83,7 @@ func BuildLaunchArgs(serverID int) (*LaunchArgs, error) {
 	}
 
 	modParam, serverModParam := buildModParams(instanceDir, serverID, srv.Slug)
+	serverModParam = withAddon(serverModParam, addonMod)
 	if modParam != "" {
 		args = append(args, "-mod="+modParam)
 	}

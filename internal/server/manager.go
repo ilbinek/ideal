@@ -49,6 +49,8 @@ type StatusSnapshot struct {
 	// Players is how many players are connected, when something can tell
 	// (the server add-on). Absent means not known, which is not the same as 0.
 	Players *int `json:"players,omitempty"`
+	// Agent is what the server add-on reports, for a running server.
+	Agent *AgentStatus `json:"agent,omitempty"`
 }
 
 // AllStatusSnapshot is broadcast to SSE subscribers.
@@ -74,6 +76,7 @@ type Manager struct {
 
 	statusDecorators []func(*StatusSnapshot)
 	playerCounter    func(serverID int) (count int, known bool)
+	addon            LaunchAddon
 	resumingStops    map[int]bool
 
 	// Test seams; nil means the real implementation.

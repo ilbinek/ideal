@@ -134,7 +134,17 @@ func resolveHostDockerfile() string {
 }
 
 func dockerRun(args ...string) (string, error) {
+	return dockerRunEnv(nil, args...)
+}
+
+// dockerRunEnv runs docker with more variables in its own environment, for
+// values that are handed on to a container by name (-e NAME) so that they
+// never appear on a command line, which every user of the host can read.
+func dockerRunEnv(extraEnv []string, args ...string) (string, error) {
 	cmd := exec.Command("docker", args...)
+	if len(extraEnv) > 0 {
+		cmd.Env = append(os.Environ(), extraEnv...)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -148,7 +158,7 @@ func dockerRun(args ...string) (string, error) {
 	return strings.TrimSpace(stdout.String()), nil
 }
 
-func startDockerServer(serverID int, binary string, args []string, workDir, sessionLogPath string, cpuAffinity string, memoryLimitMB int, extraMounts []string) (containerID string, proc *managedProc, err error) {
+func startDockerServer(serverID int, binary string, args []string, workDir, sessionLogPath string, cpuAffinity string, memoryLimitMB int, extraMounts []string, extraEnv []string) (containerID string, proc *managedProc, err error) {
 	if err := EnsureDockerRuntimeImage(); err != nil {
 		return "", nil, err
 	}
@@ -189,6 +199,14 @@ func startDockerServer(serverID int, binary string, args []string, workDir, sess
 		"-v", dataRoot + ":" + dataRoot + ":rw",
 		"-w", workDirAbs,
 	}
+	// The container shares the host's network, so the add-on reaches Ideal's
+	// loopback listener from inside it with the address it is given here.
+	// Passed by name: one of the values is the add-on's token.
+	for _, kv := range extraEnv {
+		if name, _, ok := strings.Cut(kv, "="); ok {
+			runArgs = append(runArgs, "-e", name)
+		}
+	}
 	for _, m := range uniqueMounts(extraMounts, dataRoot) {
 		runArgs = append(runArgs, "-v", m+":"+m+":ro")
 	}
@@ -204,7 +222,7 @@ func startDockerServer(serverID int, binary string, args []string, workDir, sess
 	runArgs = append(runArgs, dockerRuntimeImage, binAbs)
 	runArgs = append(runArgs, args...)
 
-	containerID, err = dockerRun(runArgs...)
+	containerID, err = dockerRunEnv(extraEnv, runArgs...)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to start Docker container for server %d: %w", serverID, err)
 	}
