@@ -4,7 +4,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 
+	"arma3modmanager/internal/applog"
 	"arma3modmanager/internal/appupdate"
 	"arma3modmanager/internal/auth"
 	"arma3modmanager/internal/automation"
@@ -21,6 +23,10 @@ import (
 )
 
 func main() {
+	// First, so that everything logged from here on is kept: in memory for the
+	// web UI and in logs/ideal.log, as well as on the console.
+	applog.Install(filepath.Join(utils.DataRoot(), "logs"))
+
 	// Load configuration
 	if err := config.Load(); err != nil {
 		log.Fatal("Failed to load configuration:", err)
@@ -31,6 +37,7 @@ func main() {
 		log.Fatal("Failed to initialize database:", err)
 	}
 	defer database.Close()
+	handlers.RefreshLogSecrets()
 
 	auth.StartSessionCleanup()
 	auth.WarnIfSteamLoginUnconfigured()

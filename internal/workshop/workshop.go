@@ -2,6 +2,7 @@ package workshop
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +20,17 @@ type SteamAPIResponse struct {
 			TimeUpdated     int64  `json:"time_updated"`
 		} `json:"publishedfiledetails"`
 	} `json:"response"`
+}
+
+// withoutURL drops the address from a failed request's error. The HTTP client
+// spells out the address it called, and here that address carries the API key,
+// while the error ends up in the log and in answers to the browser.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		return urlErr.Err
+	}
+	return err
 }
 
 // CheckUpdate checks if a mod has been updated on Steam Workshop using the API
@@ -82,7 +94,7 @@ func GetModDetails(workshopIDs []string, apiKey string) ([]struct {
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Get(fullURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to call Steam API: %w", err)
+		return nil, fmt.Errorf("failed to call Steam API: %w", withoutURL(err))
 	}
 	defer resp.Body.Close()
 

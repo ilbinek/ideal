@@ -202,6 +202,8 @@ func SaveSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	updatecheck.Default.Reload()
+	// The password, API key or webhook may have changed.
+	RefreshLogSecrets()
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

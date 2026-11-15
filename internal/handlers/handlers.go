@@ -51,6 +51,10 @@ func APIHandler() http.Handler {
 	// The one live stream a page keeps open (servers, downloads, problems).
 	mux.HandleFunc("GET /api/events/stream", apiAuth(EventsStreamHandler))
 
+	// Ideal's own log (full admin)
+	mux.HandleFunc("GET /api/app-log", apiFullAdmin(GetAppLogHandler))
+	mux.HandleFunc("GET /api/app-log/download", apiFullAdmin(DownloadAppLogHandler))
+
 	// Ideal's own version and release check (full admin)
 	mux.HandleFunc("GET /api/app-update", apiFullAdmin(GetAppUpdateHandler))
 	mux.HandleFunc("POST /api/app-update/check", apiFullAdmin(CheckAppUpdateHandler))
@@ -147,6 +151,7 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("GET /api/servers/{id}/logs/stream", apiServerAdmin(ServerLogStreamHandler))
 	mux.HandleFunc("POST /api/servers/{id}/logs/delete", apiServerAdmin(DeleteServerLogsHandler))
 	mux.HandleFunc("GET /api/servers/{id}/logs/{filename}/download", apiServerAdmin(DownloadServerLogHandler))
+	mux.HandleFunc("GET /api/servers/{id}/logs/{filename}/search", apiServerAdmin(SearchServerLogHandler))
 	mux.HandleFunc("GET /api/servers/{id}/logs/{filename}", apiServerAdmin(GetServerLogHandler))
 	mux.HandleFunc("DELETE /api/servers/{id}/logs/{filename}", apiServerAdmin(DeleteServerLogHandler))
 
@@ -159,6 +164,7 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("GET /api/servers/{id}/headless/{slot}/logs", apiServerAdmin(ListHeadlessLogsHandler))
 	mux.HandleFunc("GET /api/servers/{id}/headless/{slot}/logs/stream", apiServerAdmin(HeadlessLogStreamHandler))
 	mux.HandleFunc("GET /api/servers/{id}/headless/{slot}/logs/{filename}/download", apiServerAdmin(DownloadHeadlessLogHandler))
+	mux.HandleFunc("GET /api/servers/{id}/headless/{slot}/logs/{filename}/search", apiServerAdmin(SearchHeadlessLogHandler))
 	mux.HandleFunc("GET /api/servers/{id}/headless/{slot}/logs/{filename}", apiServerAdmin(GetHeadlessLogHandler))
 	mux.HandleFunc("DELETE /api/servers/{id}/headless/{slot}/logs/{filename}", apiServerAdmin(DeleteHeadlessLogHandler))
 

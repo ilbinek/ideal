@@ -1212,20 +1212,72 @@ func GetServerLogHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "server not found")
 		return
 	}
-	offset, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
-	limit, _ := strconv.ParseInt(r.URL.Query().Get("limit"), 10, 64)
-	content, totalSize, contentOffset, nextOffset, err := server.ReadLog(srv.Slug, filename, offset, limit)
+	offset, limit, tail := logWindowParams(r)
+	window, err := server.ReadLog(srv.Slug, filename, offset, limit, tail)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
+	writeLogWindow(w, window)
+}
+
+// logWindowParams reads which part of a log a request asks for: ?offset= and
+// ?limit= in bytes, or ?tail=1 for the last limit bytes.
+func logWindowParams(r *http.Request) (offset, limit int64, tail bool) {
+	q := r.URL.Query()
+	offset, _ = strconv.ParseInt(q.Get("offset"), 10, 64)
+	limit, _ = strconv.ParseInt(q.Get("limit"), 10, 64)
+	return offset, limit, q.Get("tail") == "1"
+}
+
+func writeLogWindow(w http.ResponseWriter, window *server.LogWindow) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"content":    content,
-		"totalSize":  totalSize,
-		"offset":     contentOffset,
-		"nextOffset": nextOffset,
-		"truncated":  nextOffset < totalSize,
+		"content":    window.Content,
+		"totalSize":  window.TotalSize,
+		"offset":     window.Offset,
+		"nextOffset": window.NextOffset,
+		"truncated":  window.NextOffset < window.TotalSize,
 	})
+}
+
+// logSearchParams reads a log search request: ?q= the text, ?regex=1 to treat
+// it as a regular expression, ?max= how many matching lines to return.
+func logSearchParams(r *http.Request) (query string, useRegex bool, max int) {
+	q := r.URL.Query()
+	max, _ = strconv.Atoi(q.Get("max"))
+	return q.Get("q"), q.Get("regex") == "1", max
+}
+
+// writeLogSearch answers a log search. A bad search term is the caller's
+// mistake; a file that cannot be found or read is reported as missing.
+func writeLogSearch(w http.ResponseWriter, r *http.Request, result *server.LogSearchResult, err error) {
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, result)
+	case r.Context().Err() != nil:
+		// The page went away while the file was being scanned.
+	case strings.Contains(err.Error(), "search") || strings.Contains(err.Error(), "regular expression"):
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeError(w, http.StatusNotFound, err.Error())
+	}
+}
+
+// SearchServerLogHandler looks for text in every line of one of a server's logs.
+func SearchServerLogHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid server id")
+		return
+	}
+	srv, err := database.GetServer(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "server not found")
+		return
+	}
+	query, useRegex, max := logSearchParams(r)
+	result, err := server.SearchLog(r.Context(), srv.Slug, r.PathValue("filename"), query, useRegex, max)
+	writeLogSearch(w, r, result, err)
 }
 
 func DownloadServerLogHandler(w http.ResponseWriter, r *http.Request) {
@@ -1350,12 +1402,13 @@ func ServerLogStreamHandler(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	}
 
+	rptFinder := server.NewRPTFinder(srv.Slug)
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
-			rptPath := server.ResolveRPTPath(srv.Slug, server.Default.ActiveRPTPath(id))
+			rptPath := rptFinder.Find(server.Default.ActiveRPTPath(id))
 			if rptPath != "" {
 				if !rptLocked {
 					// Seed with recent history, then live-tail from EOF.

@@ -35,6 +35,18 @@ func callAs(t *testing.T, p *auth.Principal, fn http.HandlerFunc, method string,
 	return rec
 }
 
+// callWith calls a handler with a prepared request and the principal the route
+// guard would attach.
+func callWith(t *testing.T, p *auth.Principal, fn http.HandlerFunc, req *http.Request) *httptest.ResponseRecorder {
+	t.Helper()
+	req = req.WithContext(auth.WithPrincipal(req.Context(), p))
+	rec := httptest.NewRecorder()
+	fn(rec, req)
+	return rec
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
 // updateBody builds a PUT /api/servers/{id} body that changes nothing but the given fields.
 func updateBody(t *testing.T, id int, change map[string]any) string {
 	t.Helper()

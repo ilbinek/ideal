@@ -38,7 +38,7 @@ func TestLogEndpointsServeOnlyLogs(t *testing.T) {
 	slug, instance := newLogInstance(t)
 
 	for _, name := range []string{"session-1.log", "arma3server_2025.rpt"} {
-		content, _, _, _, err := ReadLog(slug, name, 0, 0)
+		content, err := readContent(ReadLog(slug, name, 0, 0, false))
 		if err != nil || content == "" {
 			t.Errorf("ReadLog(%q) = %q, %v; want its content", name, content, err)
 		}
@@ -54,7 +54,7 @@ func TestLogEndpointsServeOnlyLogs(t *testing.T) {
 		"server.cfg", "basic.cfg", "beserver_x64.cfg", "arma3server_x64",
 		"Server.Arma3Profile", "config.json", "arma3mods.db", "", "..", "../server.cfg",
 	} {
-		if content, _, _, _, err := ReadLog(slug, name, 0, 0); err == nil {
+		if content, err := readContent(ReadLog(slug, name, 0, 0, false)); err == nil {
 			t.Errorf("ReadLog(%q) returned %q, want an error", name, content)
 		}
 		if f, _, err := OpenLogForDownload(slug, name); err == nil {
@@ -110,7 +110,7 @@ func TestLogEndpointsRefuseLinks(t *testing.T) {
 	}
 	for _, link := range links {
 		name := filepath.Base(link)
-		if content, _, _, _, err := ReadLog(slug, name, 0, 0); err == nil {
+		if content, err := readContent(ReadLog(slug, name, 0, 0, false)); err == nil {
 			t.Errorf("ReadLog(%q) returned %q through a link", name, content)
 		}
 		if f, _, err := OpenLogForDownload(slug, name); err == nil {
@@ -156,14 +156,22 @@ func TestReadHeadlessLogIsScopedToTheClient(t *testing.T) {
 	}
 
 	for _, name := range []string{"hc.rpt", "hc-1-session-1.log"} {
-		if content, _, _, _, err := ReadHeadlessLog(slug, 1, "Main-HC1", name, 0, 0); err != nil || content == "" {
+		if content, err := readContent(ReadHeadlessLog(slug, 1, "Main-HC1", name, 0, 0, false)); err != nil || content == "" {
 			t.Errorf("ReadHeadlessLog(%q) = %q, %v; want its content", name, content, err)
 		}
 	}
 	// The server's own logs, and anything that is not a log, are out of reach.
 	for _, name := range []string{"session-1.log", "arma3server_2025.rpt", "server.cfg", "beserver_x64.cfg"} {
-		if content, _, _, _, err := ReadHeadlessLog(slug, 1, "Main-HC1", name, 0, 0); err == nil {
+		if content, err := readContent(ReadHeadlessLog(slug, 1, "Main-HC1", name, 0, 0, false)); err == nil {
 			t.Errorf("ReadHeadlessLog(%q) returned %q, want an error", name, content)
 		}
 	}
+}
+
+// readContent unwraps a log read into the text it returned.
+func readContent(w *LogWindow, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	return w.Content, nil
 }

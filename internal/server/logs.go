@@ -1,12 +1,15 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -253,73 +256,251 @@ func OpenLogForDownload(slug, filename string) (*os.File, string, error) {
 	return f, filepath.Base(logPath), nil
 }
 
-// ReadLog reads a log file with optional offset and limit.
-// When limit is 0 a large default window is used. Content is returned from the
-// given offset (from the start of the file), not only the tail, so the UI can
-// show the full log and paginate with larger offsets.
-// contentOffset is the byte offset of the first returned byte (after newline alignment).
-// nextOffset is the file offset after the bytes consumed for this chunk (for Load more).
-func ReadLog(slug, filename string, offset, limit int64) (content string, totalSize, contentOffset, nextOffset int64, err error) {
+// Sizes of a log window: what is read when the caller names no limit, and the
+// most that one request may ask for.
+const (
+	DefaultLogReadLimit = 2 * 1024 * 1024
+	MaxLogReadLimit     = 16 * 1024 * 1024
+)
+
+// LogWindow is a piece of a log file, cut on line boundaries.
+type LogWindow struct {
+	Content string
+	// TotalSize is the size of the whole file.
+	TotalSize int64
+	// Offset is where Content starts in the file, and NextOffset where it ends,
+	// which is where the next window continues.
+	Offset     int64
+	NextOffset int64
+}
+
+// ReadLog reads a window of a log file starting at offset, at most limit bytes
+// long (DefaultLogReadLimit when limit is 0). With tail set it reads the last
+// limit bytes instead and offset is ignored.
+func ReadLog(slug, filename string, offset, limit int64, tail bool) (*LogWindow, error) {
 	if err := validateLogFilename(filename); err != nil {
-		return "", 0, 0, 0, err
+		return nil, err
 	}
 
 	logPath, err := findLogPath(slug, filename)
 	if err != nil {
-		return "", 0, 0, 0, err
+		return nil, err
 	}
-	return readLogFile(logPath, offset, limit)
+	return readLogFile(logPath, offset, limit, tail)
 }
 
-// readLogFile reads a window of the log at logPath; see ReadLog for the values.
-func readLogFile(logPath string, offset, limit int64) (content string, totalSize, contentOffset, nextOffset int64, err error) {
+// readLogFile reads a window of the log at logPath; see ReadLog.
+//
+// The window is cut on line boundaries at both ends, so windows read one after
+// another join up without losing or splitting a line: a window that starts in
+// the middle of a line skips to the next one, and a window that stops before
+// the end of the file stops after its last complete line. Only as much memory
+// as the window holds is allocated, whatever limit was asked for.
+func readLogFile(logPath string, offset, limit int64, tail bool) (*LogWindow, error) {
 	f, err := openLogFile(logPath)
 	if err != nil {
-		return "", 0, 0, 0, err
+		return nil, err
 	}
 	defer f.Close()
 
 	info, err := f.Stat()
 	if err != nil {
-		return "", 0, 0, 0, err
+		return nil, err
 	}
-	totalSize = info.Size()
+	size := info.Size()
 
-	const defaultLogReadLimit = 32 * 1024 * 1024 // 32 MiB
-	readSize := limit
-	if readSize <= 0 {
-		readSize = defaultLogReadLimit
+	if limit <= 0 {
+		limit = DefaultLogReadLimit
 	}
-
+	if limit > MaxLogReadLimit {
+		limit = MaxLogReadLimit
+	}
+	if tail {
+		offset = size - limit
+	}
 	if offset < 0 {
 		offset = 0
 	}
-	if offset > totalSize {
-		offset = totalSize
+	if offset > size {
+		offset = size
 	}
-	contentOffset = offset
+	w := &LogWindow{TotalSize: size, Offset: offset, NextOffset: offset}
 
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return "", 0, 0, 0, err
+	// One byte before the window tells whether it starts at the start of a line.
+	readFrom := offset
+	if offset > 0 {
+		readFrom--
 	}
-
-	buf := make([]byte, readSize)
-	n, err := f.Read(buf)
+	want := offset - readFrom + limit
+	if rest := size - readFrom; want > rest {
+		want = rest
+	}
+	if want <= 0 {
+		return w, nil
+	}
+	buf := make([]byte, want)
+	n, err := f.ReadAt(buf, readFrom)
 	if err != nil && err != io.EOF {
-		return "", totalSize, contentOffset, contentOffset, err
+		return nil, err
 	}
 	buf = buf[:n]
-	nextOffset = offset + int64(n)
+	end := readFrom + int64(n)
 
-	// If we started mid-file, drop a partial first line.
-	if offset > 0 {
-		if i := bytes.IndexByte(buf, '\n'); i >= 0 && i+1 < len(buf) {
+	if lead := int(offset - readFrom); lead > 0 && len(buf) > 0 {
+		if buf[0] == '\n' {
+			buf = buf[lead:] // the window starts on a line boundary
+		} else if i := bytes.IndexByte(buf, '\n'); i >= 0 {
+			w.Offset = readFrom + int64(i) + 1
 			buf = buf[i+1:]
-			contentOffset += int64(i + 1)
+		} else {
+			// One line longer than the window: there is no boundary to move to,
+			// so show the piece that was asked for.
+			buf = buf[lead:]
 		}
 	}
+	if end < size {
+		if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
+			end -= int64(len(buf) - (i + 1))
+			buf = buf[:i+1]
+		}
+	}
+	w.Content = string(buf)
+	w.NextOffset = end
+	return w, nil
+}
 
-	return string(buf), totalSize, contentOffset, nextOffset, nil
+// LogMatch is one line of a log that a search found.
+type LogMatch struct {
+	Line   int    `json:"line"`   // 1-based line number
+	Offset int64  `json:"offset"` // where the line starts in the file
+	Text   string `json:"text"`
+}
+
+// LogSearchResult is the outcome of searching a whole log file.
+type LogSearchResult struct {
+	Matches []LogMatch `json:"matches"`
+	// Total counts every matching line; Matches holds only the first ones.
+	Total     int   `json:"total"`
+	Truncated bool  `json:"truncated"`
+	Lines     int   `json:"lines"`
+	Size      int64 `json:"size"`
+}
+
+const (
+	// DefaultLogSearchMatches and MaxLogSearchMatches bound how many matching
+	// lines a search returns.
+	DefaultLogSearchMatches = 500
+	MaxLogSearchMatches     = 2000
+	// MaxLogSearchQuery bounds the length of a search term.
+	MaxLogSearchQuery = 200
+
+	searchLineBuffer = 256 * 1024
+	searchTextMax    = 500
+)
+
+// SearchLog looks for query in every line of a log file. The match ignores case;
+// with useRegex the query is a regular expression.
+func SearchLog(ctx context.Context, slug, filename, query string, useRegex bool, max int) (*LogSearchResult, error) {
+	logPath, err := findLogPath(slug, filename)
+	if err != nil {
+		return nil, err
+	}
+	return searchLogFile(ctx, logPath, query, useRegex, max)
+}
+
+// lineMatcher builds the test a search applies to each line.
+func lineMatcher(query string, useRegex bool) (func([]byte) bool, error) {
+	if strings.TrimSpace(query) == "" {
+		return nil, fmt.Errorf("nothing to search for")
+	}
+	if len(query) > MaxLogSearchQuery {
+		return nil, fmt.Errorf("search term is longer than %d characters", MaxLogSearchQuery)
+	}
+	if useRegex {
+		re, err := regexp.Compile("(?i)" + query)
+		if err != nil {
+			return nil, fmt.Errorf("invalid regular expression: %w", err)
+		}
+		return re.Match, nil
+	}
+	needle := bytes.ToLower([]byte(query))
+	return func(line []byte) bool { return bytes.Contains(bytes.ToLower(line), needle) }, nil
+}
+
+// searchLogFile scans the file line by line. A line longer than the read buffer
+// is matched on its beginning only, so one endless line cannot exhaust memory.
+func searchLogFile(ctx context.Context, logPath, query string, useRegex bool, max int) (*LogSearchResult, error) {
+	match, err := lineMatcher(query, useRegex)
+	if err != nil {
+		return nil, err
+	}
+	if max <= 0 {
+		max = DefaultLogSearchMatches
+	}
+	if max > MaxLogSearchMatches {
+		max = MaxLogSearchMatches
+	}
+
+	f, err := openLogFile(logPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	res := &LogSearchResult{Matches: []LogMatch{}}
+	reader := bufio.NewReaderSize(f, searchLineBuffer)
+	var offset int64
+	for {
+		if res.Lines%4096 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		lineStart := offset
+		line, err := reader.ReadSlice('\n')
+		offset += int64(len(line))
+		if err == bufio.ErrBufferFull {
+			// Keep the beginning for matching and skip the rest of the line.
+			line = append([]byte(nil), line...)
+			for err == bufio.ErrBufferFull {
+				var more []byte
+				more, err = reader.ReadSlice('\n')
+				offset += int64(len(more))
+			}
+		}
+		if len(line) > 0 {
+			res.Lines++
+			text := bytes.TrimRight(line, "\r\n")
+			if match(text) {
+				res.Total++
+				if len(res.Matches) < max {
+					res.Matches = append(res.Matches, LogMatch{
+						Line:   res.Lines,
+						Offset: lineStart,
+						Text:   clipRunes(strings.ToValidUTF8(string(text), "?"), searchTextMax),
+					})
+				}
+			}
+		}
+		if err != nil {
+			if err != io.EOF {
+				return nil, err
+			}
+			break
+		}
+	}
+	res.Size = offset
+	res.Truncated = res.Total > len(res.Matches)
+	return res, nil
+}
+
+// clipRunes shortens s to at most max characters, marking the cut.
+func clipRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max-1]) + "…"
 }
 
 // ResolveRPTPath returns the best RPT file path for tailing.
@@ -331,6 +512,42 @@ func ResolveRPTPath(slug, preferred string) string {
 	}
 	path, _ := FindNewestRPT(slug)
 	return path
+}
+
+// rptSearchInterval is how often an RPTFinder looks through the instance folder
+// for an RPT it has not been told about.
+const rptSearchInterval = 2 * time.Second
+
+// RPTFinder finds a server's RPT for a live tail that asks several times a
+// second. Looking for the newest RPT walks the whole instance folder, which is
+// too much to do on every poll: on Linux a server has no RPT at all, so the
+// walk would never stop being needed. The finder checks the path it is given
+// with one cheap look, and otherwise searches at most every rptSearchInterval.
+type RPTFinder struct {
+	slug   string
+	found  string
+	nextAt time.Time
+	now    func() time.Time
+}
+
+// NewRPTFinder returns a finder for the server instance slug.
+func NewRPTFinder(slug string) *RPTFinder {
+	return &RPTFinder{slug: slug, now: time.Now}
+}
+
+// Find returns preferred if it is a log file that exists, otherwise the newest
+// RPT in the instance as of the last search, or "" when there is none.
+func (f *RPTFinder) Find(preferred string) string {
+	if preferred != "" {
+		if fi, err := os.Lstat(preferred); err == nil && isPlainFile(fi) {
+			return preferred
+		}
+	}
+	if now := f.now(); !now.Before(f.nextAt) {
+		f.found, _ = FindNewestRPT(f.slug)
+		f.nextAt = now.Add(rptSearchInterval)
+	}
+	return f.found
 }
 
 // FindNewestRPT returns the most recently modified .rpt in the instance.

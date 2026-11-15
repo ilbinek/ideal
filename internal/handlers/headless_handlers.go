@@ -177,20 +177,35 @@ func GetHeadlessLogHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "headless client not found")
 		return
 	}
-	offset, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
-	limit, _ := strconv.ParseInt(r.URL.Query().Get("limit"), 10, 64)
-	content, totalSize, contentOffset, nextOffset, err := server.ReadHeadlessLog(srv.Slug, slot, hc.ProfileName, filename, offset, limit)
+	offset, limit, tail := logWindowParams(r)
+	window, err := server.ReadHeadlessLog(srv.Slug, slot, hc.ProfileName, filename, offset, limit, tail)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"content":    content,
-		"totalSize":  totalSize,
-		"offset":     contentOffset,
-		"nextOffset": nextOffset,
-		"truncated":  nextOffset < totalSize,
-	})
+	writeLogWindow(w, window)
+}
+
+// SearchHeadlessLogHandler looks for text in every line of one of a headless
+// client's logs.
+func SearchHeadlessLogHandler(w http.ResponseWriter, r *http.Request) {
+	id, slot, ok := parseServerSlot(w, r)
+	if !ok {
+		return
+	}
+	srv, err := database.GetServer(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "server not found")
+		return
+	}
+	hc, err := database.GetHeadlessClient(id, slot)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "headless client not found")
+		return
+	}
+	query, useRegex, max := logSearchParams(r)
+	result, err := server.SearchHeadlessLog(r.Context(), srv.Slug, slot, hc.ProfileName, r.PathValue("filename"), query, useRegex, max)
+	writeLogSearch(w, r, result, err)
 }
 
 func DownloadHeadlessLogHandler(w http.ResponseWriter, r *http.Request) {

@@ -34,6 +34,7 @@ var reservedSlugs = map[string]struct{}{
 	"servers":          {},
 	"settings":         {},
 	"startup-command":  {},
+	"system":           {},
 	"users":            {},
 }
 
