@@ -53,8 +53,35 @@ const (
 	EventMissionControl = "mission_control"
 )
 
-// maxEventsPerServer caps each server's history.
-const maxEventsPerServer = 500
+// A server's history is capped per class of entry, so that the many small
+// things people do with a running server (messages, warnings, kicks) cannot
+// push out the few entries that say when it started, stopped and crashed.
+const (
+	classLifecycle = "lifecycle"
+	classActivity  = "activity"
+
+	maxEventsPerServer   = 500  // lifecycle entries kept per server
+	maxActivityPerServer = 1000 // activity entries kept per server
+)
+
+// activityEvents are the kinds of the activity class; every other kind is
+// lifecycle.
+var activityEvents = map[string]bool{
+	EventWarningSent:    true,
+	EventSaid:           true,
+	EventPlayerKicked:   true,
+	EventPlayerBanned:   true,
+	EventServerLocked:   true,
+	EventServerUnlocked: true,
+	EventMissionControl: true,
+}
+
+func eventClass(kind string) (class string, keep int) {
+	if activityEvents[kind] {
+		return classActivity, maxActivityPerServer
+	}
+	return classLifecycle, maxEventsPerServer
+}
 
 // RestartSlot is one scheduled restart time, in UTC.
 type RestartSlot struct {
@@ -154,6 +181,7 @@ func migrateAutomation() error {
 	}
 	for _, stmt := range []string{
 		`ALTER TABLE server_events ADD COLUMN data TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE server_events ADD COLUMN class TEXT NOT NULL DEFAULT 'lifecycle'`,
 		`ALTER TABLE server_automation ADD COLUMN adhoc_restart_at INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE server_automation ADD COLUMN restart_when_empty BOOLEAN NOT NULL DEFAULT 0`,
 		`ALTER TABLE server_automation ADD COLUMN restart_requested_by TEXT NOT NULL DEFAULT ''`,
@@ -161,6 +189,12 @@ func migrateAutomation() error {
 		if _, err := db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 			return err
 		}
+	}
+	// Entries from before the classes existed are all "lifecycle"; the
+	// warnings among them belong to the other class.
+	if _, err := db.Exec(`UPDATE server_events SET class = ? WHERE kind = ? AND class != ?`,
+		classActivity, EventWarningSent, classActivity); err != nil {
+		return err
 	}
 	_, err := db.Exec(`INSERT OR IGNORE INTO automation_settings (id, warning_template) VALUES (1, ?)`, DefaultWarningTemplate)
 	return err
@@ -344,14 +378,15 @@ func AddServerEvent(serverID int, kind, actor, detail string) error {
 // AddServerEventData records a history entry that carries structured detail as
 // JSON text alongside its one-line description.
 func AddServerEventData(serverID int, kind, actor, detail, data string) error {
-	if _, err := db.Exec(`INSERT INTO server_events (server_id, at, kind, actor, detail, data) VALUES (?, ?, ?, ?, ?, ?)`,
-		serverID, time.Now().Unix(), kind, actor, detail, data); err != nil {
+	class, keep := eventClass(kind)
+	if _, err := db.Exec(`INSERT INTO server_events (server_id, at, kind, actor, detail, data, class) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		serverID, time.Now().Unix(), kind, actor, detail, data, class); err != nil {
 		return err
 	}
 	_, err := db.Exec(`
-		DELETE FROM server_events WHERE server_id = ? AND id NOT IN (
-			SELECT id FROM server_events WHERE server_id = ? ORDER BY id DESC LIMIT ?
-		)`, serverID, serverID, maxEventsPerServer)
+		DELETE FROM server_events WHERE server_id = ? AND class = ? AND id NOT IN (
+			SELECT id FROM server_events WHERE server_id = ? AND class = ? ORDER BY id DESC LIMIT ?
+		)`, serverID, class, serverID, class, keep)
 	return err
 }
 
