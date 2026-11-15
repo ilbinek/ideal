@@ -33,6 +33,11 @@ export function useLiveUpdatesLost(): boolean {
 interface Options {
   /** Called when the stream comes back after having been down. */
   onReconnect?: () => void;
+  /**
+   * Named events to listen for, on a stream that labels its messages
+   * ("event: servers"). Without it only unnamed messages are delivered.
+   */
+  events?: readonly string[];
 }
 
 /**
@@ -49,11 +54,12 @@ interface Options {
  */
 export function useEventSource(
   url: string | null,
-  onMessage: (data: string) => void,
+  onMessage: (data: string, event: string) => void,
   options?: Options,
 ): StreamState {
   const [state, setState] = React.useState<StreamState>("connecting");
   const key = React.useId();
+  const eventNames = (options?.events ?? []).join(",");
 
   const onMessageRef = React.useRef(onMessage);
   onMessageRef.current = onMessage;
@@ -115,7 +121,12 @@ export function useEventSource(
     const connect = () => {
       source = new EventSource(url);
       source.onopen = markOpen;
-      source.onmessage = (e) => onMessageRef.current(e.data);
+      source.onmessage = (e) => onMessageRef.current(e.data, "message");
+      for (const name of eventNames ? eventNames.split(",") : []) {
+        source.addEventListener(name, (e) =>
+          onMessageRef.current((e as MessageEvent<string>).data, name),
+        );
+      }
       source.onerror = () => {
         markDown();
         // CONNECTING means the browser is already retrying by itself.
@@ -136,7 +147,7 @@ export function useEventSource(
       window.clearTimeout(lostTimer);
       setLost(key, false);
     };
-  }, [url, key]);
+  }, [url, key, eventNames]);
 
   return state;
 }

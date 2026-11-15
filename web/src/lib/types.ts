@@ -370,6 +370,54 @@ export interface ServerEvent {
   detail: string;
 }
 
+export type ProblemKind =
+  | "download_failed"
+  | "branch_install_failed"
+  | "start_failed"
+  | "crash"
+  | "gave_up"
+  | "steam_login"
+  | "low_disk";
+
+/** What a problem is about; it decides where the problem links to and who sees it. */
+export type ProblemSubject = "server" | "mod" | "branch" | "steam" | "host" | "downloads" | "";
+
+/** One entry in the problems inbox. Times are unix seconds; 0 means "not yet". */
+export interface Problem {
+  id: number;
+  kind: ProblemKind | string;
+  severity: "error" | "warning";
+  subjectType: ProblemSubject;
+  subjectId: number;
+  subjectName: string;
+  title: string;
+  detail: string;
+  /** Kind-specific extra detail, as JSON text. */
+  data?: string;
+  firstAt: number;
+  lastAt: number;
+  /** How many times it has happened since it was opened. */
+  count: number;
+  ackedAt: number;
+  ackedBy: string;
+  resolvedAt: number;
+  /** A person's name when dismissed by hand, "system" when it went away by itself. */
+  resolvedBy: string;
+}
+
+export interface ProblemsView {
+  problems: Problem[];
+  /** Unresolved problems. */
+  open: number;
+  /** Unresolved problems nobody has acknowledged yet. */
+  unseen: number;
+}
+
+export interface MonitorSettings {
+  /** Warn when the data disk has less free space than this many GB. 0 = off. */
+  lowDiskWarnGb: number;
+}
+
 export interface AllServersSnapshot {
   servers: ServerStatusSnapshot[];
 }

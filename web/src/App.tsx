@@ -15,6 +15,7 @@ import { Layout } from "@/components/Layout";
 import { Login } from "@/pages/Login";
 import { Dashboard } from "@/pages/Dashboard";
 import { Modsets } from "@/pages/Modsets";
+import { Problems } from "@/pages/Problems";
 import { Mods } from "@/pages/Mods";
 import { ModDetail } from "@/pages/ModDetail";
 import { SettingsPage } from "@/pages/Settings";
@@ -87,6 +88,7 @@ export default function App() {
               }
             >
               <Route path="/" element={<Dashboard />} />
+              <Route path="/problems" element={<Problems />} />
               <Route
                 path="/modsets"
                 element={

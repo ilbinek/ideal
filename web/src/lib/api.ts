@@ -15,6 +15,8 @@ import type {
   Mod,
   ModDetail,
   Modset,
+  MonitorSettings,
+  ProblemsView,
   ProfileFileEntry,
   QueueSnapshot,
   RConStatus,
@@ -357,6 +359,21 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(settings),
     }),
+  // Problems inbox
+  getProblems: (includeResolved = false) =>
+    request<ProblemsView>(`/api/problems${includeResolved ? "?state=all" : ""}`),
+  ackProblem: (id: number) =>
+    request<{ ok: boolean }>(`/api/problems/${id}/ack`, { method: "POST" }),
+  ackAllProblems: () => request<{ ok: boolean }>("/api/problems/ack-all", { method: "POST" }),
+  dismissProblem: (id: number) =>
+    request<{ ok: boolean }>(`/api/problems/${id}/dismiss`, { method: "POST" }),
+  getMonitorSettings: () => request<MonitorSettings>("/api/settings/monitor"),
+  saveMonitorSettings: (settings: MonitorSettings) =>
+    request<MonitorSettings>("/api/settings/monitor", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    }),
+
   getAutomationSettings: () => request<AutomationSettings>("/api/settings/automation"),
   saveAutomationSettings: (settings: AutomationSettings) =>
     request<AutomationSettings>("/api/settings/automation", {

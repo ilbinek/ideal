@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEventSource } from "@/hooks/useEventSource";
+import { useLiveEvent } from "@/hooks/useLiveStream";
 import type {
   AllServersSnapshot,
   GameServer,
@@ -90,7 +90,7 @@ export function ServersProvider({ children }: { children: React.ReactNode }) {
     [queryClient],
   );
 
-  useEventSource("/api/servers/stream", onMessage, {
+  useLiveEvent("servers", onMessage, {
     // Whatever happened while the stream was down was missed, so reload the lists.
     onReconnect: () => queryClient.invalidateQueries({ queryKey: ["servers"] }),
   });

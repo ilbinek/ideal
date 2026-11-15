@@ -2,6 +2,7 @@ import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  Bell,
   Boxes,
   Download,
   GitBranch,
@@ -22,6 +23,8 @@ import { CookieNotice } from "@/components/CookieNotice";
 import { UpdateBanner } from "@/components/UpdateBanner";
 import { DownloadsProvider, useDownloads } from "@/hooks/useDownloads";
 import { useLiveUpdatesLost } from "@/hooks/useEventSource";
+import { LiveStreamProvider } from "@/hooks/useLiveStream";
+import { ProblemsProvider, useProblems } from "@/hooks/useProblems";
 import { ServersProvider } from "@/hooks/useServers";
 import { permissionsOf, useSession } from "@/hooks/useSession";
 
@@ -37,6 +40,40 @@ function QueueIndicator() {
         Downloading {snapshot.done}/{snapshot.total}
       </span>
     </div>
+  );
+}
+
+/** Link to the problems inbox, with a count of the problems nobody has looked at yet. */
+function ProblemsBell() {
+  const { open, unseen } = useProblems();
+  const label =
+    open === 0
+      ? "Problems: nothing needs attention"
+      : unseen > 0
+        ? `Problems: ${unseen} new, ${open} open`
+        : `Problems: ${open} open`;
+  return (
+    <NavLink
+      to="/problems"
+      className={({ isActive }) =>
+        cn(
+          "relative rounded-md p-2 transition-colors hover:bg-secondary hover:text-foreground",
+          isActive || open > 0 ? "text-foreground" : "text-muted-foreground",
+          isActive && "bg-secondary",
+        )
+      }
+      title={label}
+      aria-label={label}
+    >
+      <Bell className="size-4" />
+      {unseen > 0 ? (
+        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground">
+          {unseen > 99 ? "99+" : unseen}
+        </span>
+      ) : open > 0 ? (
+        <span className="absolute right-1 top-1 size-2 rounded-full bg-warning" />
+      ) : null}
+    </NavLink>
   );
 }
 
@@ -205,6 +242,7 @@ function Shell() {
           </div>
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             {perms.canManageMods && <QueueIndicator />}
+            <ProblemsBell />
             {session?.user?.displayName && (
               <span className="hidden max-w-[160px] truncate text-xs text-muted-foreground md:inline">
                 {session.user.displayName}
@@ -258,5 +296,9 @@ export function Layout() {
   if (perms.canManageMods) {
     content = <DownloadsProvider>{content}</DownloadsProvider>;
   }
-  return content;
+  return (
+    <LiveStreamProvider>
+      <ProblemsProvider>{content}</ProblemsProvider>
+    </LiveStreamProvider>
+  );
 }

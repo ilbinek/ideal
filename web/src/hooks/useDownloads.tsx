@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEventSource } from "@/hooks/useEventSource";
+import { useLiveEvent } from "@/hooks/useLiveStream";
 import type { QueueItem, QueueSnapshot } from "@/lib/types";
 
 interface DownloadsContextValue {
@@ -58,7 +58,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     [queryClient],
   );
 
-  useEventSource("/api/downloads/stream", onMessage, {
+  useLiveEvent("downloads", onMessage, {
     // Mods may have finished while the stream was down.
     onReconnect: () => queryClient.invalidateQueries({ queryKey: ["mods"] }),
   });
