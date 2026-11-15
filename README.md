@@ -249,6 +249,8 @@ Default ports per server: game `2302`, Steam query `2303` (Steam defaults to gam
 
 **Mods tab.** *Add mods* opens a picker over the mod catalog with a search box: tick as many as you need and choose how they are loaded. The list is the load order, top first; drag a row by its handle or use the arrows to move it. Nothing changes on the server until **Save & provision**.
 
+**Following the modset.** A server takes its modset's mods when the modset is chosen and keeps its own list from then on, so re-importing a preset or adding a mod to the modset does not change a server by itself. The Mods tab says when the two differ, and **Sync from modset** shows the difference before anything is changed: mods to add, mods to remove because they left the modset, and, unticked, mods someone added to this server by hand. Untick what the server should not take over. Mods that stay keep their place in the load order, their load mode and their on/off switch; new mods go to the end. A running server loads the new list at its next start.
+
 **Duplicate** (server header, full admins) makes an independent copy under a new name — e.g. to test new addons without touching the live setup. It copies all settings (automation toggles start switched off, though the schedule is kept, so a copy doesn't start or restart itself), the mod list (incl. server-only / optional flags), custom keys, server admins, headless clients, `server.cfg`/`basic.cfg`, profiles and missions. Ports are shifted by the next free multiple of 100 (e.g. `2302` → `2402`, BattlEye `RConPort` likewise) and the copy's `server.cfg` hostname is set to the new name. Logs, crash dumps, caches and generated folders (`mods/`, `keys/`, …) are not copied; they are rebuilt on provision.
 
 After Ideal restarts, transitional statuses are reconciled (e.g. a stuck `stopping` after a reboot becomes `stopped` when the process is gone). Servers still running are picked back up, once Ideal has checked that the recorded process really is that server and not something else that reused its PID.
@@ -319,7 +321,7 @@ The bell in the header opens **Problems**: what went wrong and has not been deal
 - Download individual mods or enqueue missing/outdated ones
 - Check for updates (needs Steam API key)
 - **Add mods**: paste Workshop IDs or Workshop links, one or up to 500, in any mix, separated by new lines, blanks or commas. Ideal looks them all up on Steam together (needs the Steam API key), adds them, optionally to a modset, and by default queues them for download. Items that do not exist, or that belong to another game, are left out and listed with the reason; mods the catalogue already has are not looked up again.
-- Delete mods to free disk space
+- Delete mods to free disk space. A mod that a running server was started with, or that is being downloaded, is not deleted; the message says which server to stop. The same goes for a branch a running server was started from. When a mod's or branch's files cannot be removed, it stays listed so the delete can be repeated
 
 Downloaded mods live under `./mods/<workshopId>/`. An `./addons/` tree of lowercased symlinks is maintained for server provisioning.
 
