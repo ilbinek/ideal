@@ -334,6 +334,13 @@ The bell in the header opens **Problems**: what went wrong and has not been deal
 
 An interactive Steam login (Steam Guard code, QR code) that nobody finishes is given up after 10 minutes, so that it cannot hold downloads and branch installs for ever.
 
+**Disk space.** The Mods and Branches pages show what each downloaded mod and installed branch takes, and **Settings → Storage** shows the disk that holds Ideal's data: free space, what mods and branches take, and the rest. A server's **Overview** tab lists what its own folder holds (logs, profiles, missions), largest first; mods and the game are linked into that folder and are not counted there.
+
+- **A download that would fill the disk is not started.** Ideal keeps a reserve free, 2 GB unless you change **Space that downloads leave free** under Settings → Problem checks (0 turns the check off). With the built-in downloader it knows before it writes how much a mod or a branch update needs: everything on a first download, only the changed files on an update. Downloads that are already running count with what they still have to write. The external tools do not say how much they will write, so they are only refused once the reserve itself is used up.
+- A mod that does not fit is shown as failed in the queue with the numbers (needed, free, kept free) and is not tried again by itself. The inbox and Discord are told once for the queue, not once per mod. Make room, or lower the reserve, then **Retry failed**.
+- This is separate from the low-disk **warning** (Settings → Problem checks), which only tells you.
+- Sizes of content downloaded before this version are measured in the background after the first start.
+
 Downloaded mods live under `./mods/<workshopId>/`. An `./addons/` tree of lowercased symlinks is maintained for server provisioning.
 
 ### 4. Keys
