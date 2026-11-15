@@ -65,19 +65,33 @@ func judgePort(state portState, unknownPolls int) (portVerdict, int) {
 	}
 }
 
+// sockDgram is the socket type of UDP in gopsutil's listing, on every system.
+const sockDgram = 2
+
 // findPortOwner returns the PID bound to a local port, or 0 if it can't be found.
 // This walks every socket on the host, so only call it when the answer is needed.
+//
+// The ports asked about are game ports, which are UDP. A TCP socket of some
+// other program may carry the same number (an outgoing connection gets a
+// number from the same range), so a UDP holder is preferred over any other.
 func findPortOwner(port int) int {
 	conns, err := gpsnet.Connections("inet")
 	if err != nil {
 		return 0
 	}
+	other := 0
 	for _, c := range conns {
-		if int(c.Laddr.Port) == port && c.Pid > 0 {
+		if int(c.Laddr.Port) != port || c.Pid <= 0 {
+			continue
+		}
+		if c.Type == sockDgram {
 			return int(c.Pid)
 		}
+		if other == 0 {
+			other = int(c.Pid)
+		}
 	}
-	return 0
+	return other
 }
 
 // inspectGamePort reports who holds the server's game port. Arma may leave a child
