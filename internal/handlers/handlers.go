@@ -149,6 +149,9 @@ func APIHandler() http.Handler {
 	// The server add-on: its switch for this server and who is connected.
 	mux.HandleFunc("GET /api/servers/{id}/agent", apiServerAdmin(GetServerAgentHandler))
 	mux.HandleFunc("PUT /api/servers/{id}/agent", apiServerAdmin(PutServerAgentHandler))
+	// Who is connected, and who was: the player log.
+	mux.HandleFunc("GET /api/servers/{id}/players", apiServerAdmin(GetServerPlayersHandler))
+	mux.HandleFunc("GET /api/servers/{id}/player-log", apiServerAdmin(GetServerPlayerLogHandler))
 	// What the add-on can be asked to do on a running server.
 	mux.HandleFunc("POST /api/servers/{id}/agent/say", apiServerAdmin(AgentSayHandler))
 	mux.HandleFunc("POST /api/servers/{id}/agent/kick", apiServerAdmin(AgentKickHandler))

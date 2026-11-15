@@ -182,6 +182,8 @@ type monitorView struct {
 	// FrozenAfterSec is how long a server in a mission may go without a sign
 	// of its game loop before it is marked as frozen.
 	FrozenAfterSec int `json:"frozenAfterSec"`
+	// PlayerLogDays is how long the servers' player logs are kept.
+	PlayerLogDays int `json:"playerLogDays"`
 }
 
 func loadMonitorView() (*monitorView, error) {
@@ -193,7 +195,7 @@ func loadMonitorView() (*monitorView, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &monitorView{MonitorSettings: *settings, FrozenAfterSec: agentSettings.FrozenAfterSec}, nil
+	return &monitorView{MonitorSettings: *settings, FrozenAfterSec: agentSettings.FrozenAfterSec, PlayerLogDays: agentSettings.PlayerLogDays}, nil
 }
 
 // PutMonitorSettingsHandler saves the health-check thresholds and applies them
@@ -205,6 +207,7 @@ func PutMonitorSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		LowDiskWarnGB  *int `json:"lowDiskWarnGb"`
 		DiskReserveGB  *int `json:"diskReserveGb"`
 		FrozenAfterSec *int `json:"frozenAfterSec"`
+		PlayerLogDays  *int `json:"playerLogDays"`
 	}
 	if !decodeSmallJSON(w, r, &body) {
 		return
@@ -236,9 +239,22 @@ func PutMonitorSettingsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if body.PlayerLogDays != nil {
+		if *body.PlayerLogDays < database.MinPlayerLogDays || *body.PlayerLogDays > database.MaxPlayerLogDays {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("the player log can be kept for %d to %d days",
+				database.MinPlayerLogDays, database.MaxPlayerLogDays))
+			return
+		}
+	}
 	if err := database.SaveMonitorSettings(next); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save settings")
 		return
+	}
+	if body.PlayerLogDays != nil {
+		if err := database.SetAgentPlayerLogDays(*body.PlayerLogDays); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save settings")
+			return
+		}
 	}
 	if body.FrozenAfterSec != nil {
 		if err := database.SetAgentFrozenAfter(*body.FrozenAfterSec); err != nil {
