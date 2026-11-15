@@ -30,8 +30,18 @@ import { ConfigTab } from "./server/ConfigTab";
 import { LogsTab } from "./server/LogsTab";
 import { HeadlessTab } from "./server/HeadlessTab";
 import { MissionsTab } from "./server/MissionsTab";
+import { PlayersTab } from "./server/PlayersTab";
 
-type Tab = "overview" | "mods" | "keys" | "config" | "logs" | "headless" | "missions" | "automation";
+type Tab =
+  | "overview"
+  | "players"
+  | "mods"
+  | "keys"
+  | "config"
+  | "logs"
+  | "headless"
+  | "missions"
+  | "automation";
 
 function DuplicateServerDialog({
   server,
@@ -190,6 +200,7 @@ function AutomationBadges({
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
+  { id: "players", label: "Players" },
   { id: "mods", label: "Mods" },
   { id: "keys", label: "Keys" },
   { id: "config", label: "Config" },
@@ -519,6 +530,7 @@ function ServerPage({ serverId }: { serverId: number }) {
       {tab === "overview" && (
         <OverviewTab serverId={serverId} srv={srv} isFullAdmin={perms.isFullAdmin} />
       )}
+      {tab === "players" && <PlayersTab serverId={serverId} live={live} />}
       {tab === "mods" && <ModsTab serverId={serverId} isFullAdmin={perms.isFullAdmin} />}
       {tab === "keys" && <KeysTab serverId={serverId} />}
       {tab === "config" && <ConfigTab serverId={serverId} serverStatus={status} />}

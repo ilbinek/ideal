@@ -457,6 +457,32 @@ export interface AgentPlayer {
   admin: number;
 }
 
+/** Someone connected right now, with when they joined (unix seconds), if Ideal saw it. */
+export interface ConnectedPlayer extends AgentPlayer {
+  since?: number;
+}
+
+/** One stay of one player on a server, from the player log. */
+export interface PlayerSession {
+  id: number;
+  uid: string;
+  name: string;
+  /** Unix seconds; leftAt is 0 while they are connected. */
+  joinedAt: number;
+  leftAt: number;
+  /** The mission that ran when they joined. */
+  mission: string;
+  /** left, kicked, banned, server_stopped or unseen; empty while connected. */
+  reason: string;
+}
+
+export interface PlayerLogPage {
+  sessions: PlayerSession[];
+  more: boolean;
+  /** Days an entry is kept after the player left. */
+  keptDays: number;
+}
+
 export interface ServerAgentInfo {
   /** The server's own switch; takes effect at its next start. */
   enabled: boolean;
@@ -593,6 +619,8 @@ export interface MonitorSettings {
   diskReserveGb: number;
   /** Seconds a server in a mission may go without a game tick before it counts as frozen. */
   frozenAfterSec: number;
+  /** Days the servers' player logs are kept. */
+  playerLogDays: number;
 }
 
 /** The disk that holds Ideal's data, and what the downloaded content takes of it. */

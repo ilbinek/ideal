@@ -26,18 +26,25 @@ export function MonitorSettingsCard() {
   const [lowDiskWarnGb, setLowDiskWarnGb] = useState(10);
   const [diskReserveGb, setDiskReserveGb] = useState(2);
   const [frozenAfterMin, setFrozenAfterMin] = useState(5);
+  const [playerLogDays, setPlayerLogDays] = useState(90);
 
   useEffect(() => {
     if (data) {
       setLowDiskWarnGb(data.lowDiskWarnGb);
       setDiskReserveGb(data.diskReserveGb);
       setFrozenAfterMin(Math.max(1, Math.round(data.frozenAfterSec / 60)));
+      setPlayerLogDays(data.playerLogDays);
     }
   }, [data]);
 
   const save = useMutation({
     mutationFn: () =>
-      api.saveMonitorSettings({ lowDiskWarnGb, diskReserveGb, frozenAfterSec: frozenAfterMin * 60 }),
+      api.saveMonitorSettings({
+        lowDiskWarnGb,
+        diskReserveGb,
+        frozenAfterSec: frozenAfterMin * 60,
+        playerLogDays,
+      }),
     onSuccess: (saved) => {
       toast.success("Problem checks saved");
       queryClient.setQueryData(["settings", "monitor"], saved);
@@ -104,6 +111,24 @@ export function MonitorSettingsCard() {
           <p className="text-xs text-muted-foreground">
             A server in a mission whose game loop gives no sign of life for this long is marked
             as frozen and reported. Ideal does not restart it. This needs the server add-on.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="monitor-player-log-days">Keep the player logs for (days)</Label>
+          <Input
+            id="monitor-player-log-days"
+            type="number"
+            min={1}
+            max={3650}
+            className="max-w-40"
+            value={playerLogDays}
+            onChange={(e) =>
+              setPlayerLogDays(Math.min(3650, Math.max(1, Math.floor(Number(e.target.value) || 1))))
+            }
+          />
+          <p className="text-xs text-muted-foreground">
+            Each server's Players tab has a log of who was connected and when, with names and
+            Steam IDs. An entry is deleted this many days after the player left.
           </p>
         </div>
         {isError && <p className="text-xs text-destructive">Could not load these settings.</p>}

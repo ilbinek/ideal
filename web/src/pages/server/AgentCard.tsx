@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, ShieldCheck } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Loader2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { AgentStatus, ServerStatusSnapshot } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { QueryError } from "@/components/QueryError";
-import { AgentControls, PlayerActions } from "./AgentControls";
+import { AgentControls } from "./AgentControls";
 
 const STATE: Record<AgentStatus["state"], { label: string; variant: "success" | "warning" | "destructive" | "secondary" | "outline" }> = {
   off: { label: "switched off", variant: "outline" },
@@ -61,8 +62,6 @@ export function AgentCard({ serverId, live }: { serverId: number; live?: ServerS
   const info = useQuery({
     queryKey: ["serverAgent", serverId],
     queryFn: () => api.getServerAgent(serverId),
-    // The list of who is connected changes with the count in the live status.
-    refetchInterval: agent && (agent.state === "playing" || agent.state === "connected") ? 15_000 : false,
   });
 
   const toggle = useMutation({
@@ -81,7 +80,6 @@ export function AgentCard({ serverId, live }: { serverId: number; live?: ServerS
       toast.error("Could not change the add-on", e instanceof ApiError ? e.message : undefined),
   });
 
-  const players = (info.data?.players ?? []).filter((p) => !p.headless);
   const reporting = agent?.state === "playing" || agent?.state === "connected" || agent?.state === "frozen";
 
   return (
@@ -172,29 +170,13 @@ export function AgentCard({ serverId, live }: { serverId: number; live?: ServerS
                     </span>
                   )}
                 </p>
-                {players.length > 0 && (
-                  <ul className="max-h-48 overflow-y-auto rounded-md border border-border">
-                    {players.map((p) => (
-                      <li
-                        key={p.uid}
-                        className="flex items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
-                      >
-                        <span className="min-w-0 flex-1 truncate" title={p.name}>
-                          {p.name}
-                        </span>
-                        {p.admin > 0 && (
-                          <Badge variant="info" title={p.admin === 2 ? "Logged in as admin" : "Voted in as admin"}>
-                            <ShieldCheck className="size-3" /> admin
-                          </Badge>
-                        )}
-                        <span className="shrink-0 font-mono text-xs text-muted-foreground">{p.uid}</span>
-                        {agent.state === "playing" && (
-                          <PlayerActions serverId={serverId} player={p} onDone={() => info.refetch()} />
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <p className="text-xs text-muted-foreground">
+                  Who they are, and kick and ban, are on the{" "}
+                  <Link className="underline" to={`/servers/${serverId}?tab=players`}>
+                    Players tab
+                  </Link>
+                  .
+                </p>
               </div>
             )}
           </>

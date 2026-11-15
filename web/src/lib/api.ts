@@ -32,6 +32,8 @@ import type {
   ServerEvent,
   ServerKeysResponse,
   ServerAgentInfo,
+  ConnectedPlayer,
+  PlayerLogPage,
   ServerDiskUsage,
   ServerMod,
   ServerStatusSnapshot,
@@ -469,6 +471,17 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ enabled }),
     }),
+  /** Who is connected to the server right now. */
+  getServerPlayers: (id: number) =>
+    request<{ players: ConnectedPlayer[] }>(`/api/servers/${id}/players`),
+  /** A page of the server's player log, newest first. */
+  getPlayerLog: (id: number, opts: { before?: number; q?: string } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.before) params.set("before", String(opts.before));
+    if (opts.q) params.set("q", opts.q);
+    const query = params.toString();
+    return request<PlayerLogPage>(`/api/servers/${id}/player-log${query ? `?${query}` : ""}`);
+  },
   /** Shows a message in the chat of everyone playing on the server. */
   agentSay: (id: number, message: string) =>
     request<{ ok: boolean }>(`/api/servers/${id}/agent/say`, {
