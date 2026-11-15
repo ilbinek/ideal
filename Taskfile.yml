@@ -54,10 +54,34 @@ tasks:
       - cmd: powershell -NoProfile -Command "New-Item -ItemType Directory -Force '{{.DIST_DIR}}' | Out-Null"
         platforms: [windows]
 
+  agent:ext:
+    desc: Build the server add-on's extension library for the host platform (needs a C compiler)
+    vars:
+      LIB: 'ideal_agent_x64{{if eq OS "windows"}}.dll{{else}}.so{{end}}'
+      OUT: "internal/agentaddon/dist/{{OS}}"
+    sources:
+      - agent/ext/**/*.go
+      - internal/agentext/**/*.go
+      - internal/agentproto/**/*.go
+    generates:
+      - "{{.OUT}}/{{.LIB}}"
+    cmds:
+      - cmd: mkdir -p {{.OUT}}
+        platforms: [linux, darwin]
+      - cmd: powershell -NoProfile -Command "New-Item -ItemType Directory -Force '{{.OUT}}' | Out-Null"
+        platforms: [windows]
+      - go build -buildmode=c-shared -ldflags "-s -w" -o {{.OUT}}/{{.LIB}} ./agent/ext
+
+  agent:test:
+    desc: Test the add-on's library, including loading it into a C program the way the game does
+    cmds:
+      - go test ./internal/agentext/ ./internal/agentaddon/ ./agent/...
+
   build:
     desc: Build the self-contained binary for the host platform into dist/
     deps:
       - web:build
+      - agent:ext
       - mkdist
     sources:
       - "**/*.go"
@@ -73,6 +97,7 @@ tasks:
     desc: Build a release-named binary for the current platform into dist/ (e.g. ideal-linux-amd64)
     deps:
       - web:build
+      - agent:ext
       - mkdist
     vars:
       RELEASE_NAME: '{{.BINARY}}-{{OS}}-{{ARCH}}{{if eq OS "windows"}}.exe{{end}}'

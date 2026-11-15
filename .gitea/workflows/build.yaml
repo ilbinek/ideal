@@ -50,6 +50,17 @@ jobs:
           npm ci
           npm run build
 
+      # The native half of the server add-on. Built into place first, so that
+      # the tests of the code that installs it run against a real library.
+      # The harness test (agent/harness) builds it once more by itself and
+      # loads it into a C program, the way the game does.
+      - name: Build the server add-on's library
+        run: |
+          mkdir -p internal/agentaddon/dist/linux
+          CGO_ENABLED=1 go build -buildmode=c-shared -ldflags "-s -w" \
+            -o internal/agentaddon/dist/linux/ideal_agent_x64.so ./agent/ext
+          rm -f internal/agentaddon/dist/linux/ideal_agent_x64.h
+
       - name: Vet (linux and windows)
         run: |
           go vet ./...
@@ -117,6 +128,35 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      # The game server is a 64-bit x86 program, so only those builds of Ideal
+      # carry the add-on's library. It goes where the next step's build picks
+      # it up (internal/agentaddon/dist/<os>/).
+      - name: Build the server add-on's library
+        if: matrix.goarch == 'amd64'
+        run: |
+          command -v "${{ matrix.cc }}" || { echo "C compiler not found: ${{ matrix.cc }}"; exit 1; }
+          case "${{ matrix.goos }}" in
+            windows) lib=ideal_agent_x64.dll ;;
+            *)       lib=ideal_agent_x64.so ;;
+          esac
+          out="internal/agentaddon/dist/${{ matrix.goos }}"
+          mkdir -p "$out"
+          CGO_ENABLED=1 CC="${{ matrix.cc }}" GOOS="${{ matrix.goos }}" GOARCH=amd64 \
+            go build -buildmode=c-shared -ldflags "-s -w" -o "$out/$lib" ./agent/ext
+          rm -f "$out/${lib%.*}.h"
+          test -s "$out/$lib"
+          ls -l "$out/$lib"
+          # The newest glibc symbol the library asks for decides the oldest
+          # Linux it loads on. 2.34 is Debian 12, Ubuntu 22.04 and RHEL 9; a
+          # runner image that pushes the need past that fails here, instead of
+          # on the first admin whose server does not load the add-on.
+          if [ "${{ matrix.goos }}" = "linux" ]; then
+            need="$(objdump -T "$out/$lib" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)"
+            echo "Newest glibc symbol version needed: ${need:-none}"
+            newest="$(printf '%s\n' "GLIBC_2.34" "${need:-GLIBC_2.0}" | sort -V | tail -n 1)"
+            [ "$newest" = "GLIBC_2.34" ] || { echo "The library needs $need, newer than GLIBC_2.34"; exit 1; }
+          fi
 
       # Only a run started by a release tag stamps that tag into the binary.
       # Every other run builds "dev", which never checks for new releases, so
