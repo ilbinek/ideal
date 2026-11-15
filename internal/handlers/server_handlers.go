@@ -401,6 +401,10 @@ func UpdateServerHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if err := server.CheckOwnLaunchParams(body.ExtraLaunchParams); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	modsetChanged := !modsetIDsEqual(existing.ModsetID, body.ModsetID)
 	cdlcsChanged := !stringSlicesEqual(existing.EnabledCdlcs, database.DecodeCdlcs(database.EncodeCdlcs(body.EnabledCdlcs)))

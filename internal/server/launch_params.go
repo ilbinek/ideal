@@ -102,6 +102,39 @@ func launchParamError(token string) error {
 		ErrLaunchParamNeedsFullAdmin, token, restrictedList)
 }
 
+// ownLaunchParams are options Ideal passes to every server itself and then
+// relies on: it finds the server by its port, its logs by its profile, and
+// edits the two config files it names. Each comes with where it is set
+// instead. Keys are lowercase.
+//
+// -mod and -serverMod are not in the list although Ideal passes them too: a
+// full admin may add a mod by path this way, and has been able to.
+var ownLaunchParams = map[string]string{
+	"port":      "the game port is one of the server's settings",
+	"steamport": "the Steam port is one of the server's settings",
+	"cfg":       "basic.cfg is edited on the Config tab",
+	"config":    "server.cfg is edited on the Config tab",
+	"profiles":  "the profiles folder is fixed",
+	"name":      "the profile name is one of the server's settings",
+}
+
+// CheckOwnLaunchParams refuses extra launch parameters that repeat one of
+// those options. The game would get both, and whichever it went by, Ideal
+// would be looking at the other. It is asked when the parameters are changed;
+// ones saved earlier keep working until then.
+func CheckOwnLaunchParams(extraLaunchParams string) error {
+	for _, token := range strings.Fields(extraLaunchParams) {
+		m := launchParamRe.FindStringSubmatch(token)
+		if m == nil {
+			continue
+		}
+		if where, own := ownLaunchParams[strings.ToLower(m[1])]; own {
+			return fmt.Errorf("-%s is set by Ideal and cannot be repeated in the extra launch parameters: %s", m[1], where)
+		}
+	}
+	return nil
+}
+
 // ValidateLaunchParamPaths checks, for every caller, the one extra launch
 // parameter IDEAL itself acts on: -bepath, where it reads and writes the RCON
 // config. It must stay inside the server's own folder.

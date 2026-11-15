@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -128,6 +129,28 @@ func TestBEPathThroughLinkIsOutside(t *testing.T) {
 	for _, params := range []string{"-bepath=battleye", "-bepath=battleye" + string(filepath.Separator) + "sub"} {
 		if got, err := battleyeConfigDir(instance, params); !errors.Is(err, ErrBEPathOutsideInstance) {
 			t.Errorf("%s: got %q, %v; want ErrBEPathOutsideInstance", params, got, err)
+		}
+	}
+}
+
+func TestCheckOwnLaunchParams(t *testing.T) {
+	// A full admin may still add a mod by path.
+	for _, ok := range []string{"", "-autoInit -limitFPS=60", "-bepath=battleye -world=empty", "-filePatching", "notaflag", "-mod=/srv/mods/@x", "-serverMod=@extra"} {
+		if err := CheckOwnLaunchParams(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for bad, hint := range map[string]string{
+		"-port=2402":                "game port",
+		"-autoInit -STEAMPORT=2403": "Steam port",
+		"-cfg=other.cfg":            "Config tab",
+		"-config=other.cfg":         "Config tab",
+		"-name=other -limitFPS=50":  "profile name",
+		"-profiles=/tmp/x":          "profiles folder",
+	} {
+		err := CheckOwnLaunchParams(bad)
+		if err == nil || !strings.Contains(err.Error(), hint) {
+			t.Errorf("%q: %v", bad, err)
 		}
 	}
 }
