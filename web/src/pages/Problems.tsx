@@ -14,6 +14,7 @@ import {
 import { api } from "@/lib/api";
 import { cn, formatDate } from "@/lib/utils";
 import { useProblems } from "@/hooks/useProblems";
+import { ExitSummaryDetails } from "@/components/ExitSummaryDetails";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryError } from "@/components/QueryError";
 import { Badge } from "@/components/ui/badge";
@@ -97,6 +98,9 @@ function ProblemCard({
             <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-muted-foreground">
               {problem.detail}
             </p>
+          )}
+          {problem.kind === "crash" && (
+            <ExitSummaryDetails data={problem.data} className="mt-2" />
           )}
           <p className="mt-2 text-xs text-muted-foreground">
             {problem.count > 1

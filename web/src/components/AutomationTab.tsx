@@ -13,6 +13,7 @@ import {
   type LocalSlot,
 } from "@/lib/schedule";
 import type { ServerEvent } from "@/lib/types";
+import { ExitSummaryDetails } from "@/components/ExitSummaryDetails";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -113,6 +114,9 @@ function EventHistory({ serverId }: { serverId: number }) {
                 )}
                 {e.detail && (
                   <span className="basis-full text-xs break-words text-muted-foreground">{e.detail}</span>
+                )}
+                {e.kind === "exited" && (
+                  <ExitSummaryDetails data={e.data} className="basis-full" />
                 )}
               </li>
             ))}

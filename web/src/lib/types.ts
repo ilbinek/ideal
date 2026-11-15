@@ -368,6 +368,24 @@ export interface ServerEvent {
   kind: string;
   actor: string;
   detail: string;
+  /** Kind-specific detail as JSON text; an "exited" entry carries an ExitSummary. */
+  data?: string;
+}
+
+/** How a server process ended when nobody asked it to. */
+export interface ExitSummary {
+  /** Missing when Ideal could not read it. */
+  exitCode?: number;
+  /** The signal that killed it, e.g. "SIGSEGV". Linux only. */
+  signal?: string;
+  /** In words, e.g. "exit code 0xC0000005 (access violation)". */
+  reason: string;
+  uptimeSec: number;
+  /** The log the last lines were read from. */
+  logFile?: string;
+  logTail?: string[];
+  /** Names of crash dump files written during that run. */
+  dumps?: string[];
 }
 
 export type ProblemKind =
