@@ -12,6 +12,7 @@ import (
 	"log"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"arma3modmanager/internal/utils"
 
@@ -104,6 +105,10 @@ func (m *Manager) Session() (*client.Session, bool) {
 	return m.sess, m.sess != nil
 }
 
+// interactiveLoginLimit is how long an interactive login may take from start
+// to finish before it is given up.
+const interactiveLoginLimit = 10 * time.Minute
+
 // StartLogin begins an interactive login in the background. method is
 // MethodCredentials (username+password, prompting for 2FA via the UI) or
 // MethodQR (the UI renders a challenge URL as a QR code). It returns
@@ -129,7 +134,10 @@ func (m *Manager) StartLogin(method, username, password string) error {
 		m.sess = nil
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	// A login waits for a person: a Steam Guard code, a QR scan. Without an end
+	// to that wait, a login nobody finishes would hold every download and
+	// branch install that waits for the session, for as long as Ideal runs.
+	ctx, cancel := context.WithTimeout(context.Background(), interactiveLoginLimit)
 	m.cancel = cancel
 	m.loggingIn = true
 	m.loginDone = make(chan struct{})
@@ -170,14 +178,24 @@ func (m *Manager) runLogin(ctx context.Context, store *state.Store, guardCh chan
 
 	sess, err := client.Login(ctx, opts)
 	holder.sess = sess
+	timedOut := errors.Is(err, context.DeadlineExceeded)
 
 	m.mu.Lock()
 	m.finishLoginLocked()
+	// The context only bounds the login itself; an established session does
+	// not depend on it. Cancelling releases its timer.
+	if m.cancel != nil {
+		m.cancel()
+	}
 	m.cancel = nil
 	m.guardCh = nil
 	if err != nil {
 		m.sess = nil
-		m.state = State{Phase: PhaseError, Username: username, Error: err.Error()}
+		msg := err.Error()
+		if timedOut {
+			msg = fmt.Sprintf("the login was not finished within %d minutes; start it again", int(interactiveLoginLimit/time.Minute))
+		}
+		m.state = State{Phase: PhaseError, Username: username, Error: msg}
 	} else {
 		m.sess = sess
 		name := username
