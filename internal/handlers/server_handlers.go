@@ -1114,6 +1114,10 @@ func PutServerConfigHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if name == "server.cfg" {
+		// The warning about the shared default admin password follows the file.
+		server.CheckAdminPassword(srv)
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

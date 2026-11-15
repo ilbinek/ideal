@@ -31,6 +31,7 @@ import type {
   SiteSettings,
   ServerEvent,
   ServerKeysResponse,
+  ServerAgentInfo,
   ServerDiskUsage,
   ServerMod,
   ServerStatusSnapshot,
@@ -437,7 +438,7 @@ export const api = {
   /** What a server's own folder takes on disk. */
   getServerDisk: (id: number) => request<ServerDiskUsage>(`/api/servers/${id}/disk`),
   getMonitorSettings: () => request<MonitorSettings>("/api/settings/monitor"),
-  saveMonitorSettings: (settings: MonitorSettings) =>
+  saveMonitorSettings: (settings: Partial<MonitorSettings>) =>
     request<MonitorSettings>("/api/settings/monitor", {
       method: "PUT",
       body: JSON.stringify(settings),
@@ -461,6 +462,19 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(mods),
     }),
+  /** The server add-on's switch for a server, and who is connected. */
+  getServerAgent: (id: number) => request<ServerAgentInfo>(`/api/servers/${id}/agent`),
+  setServerAgent: (id: number, enabled: boolean) =>
+    request<{ enabled: boolean }>(`/api/servers/${id}/agent`, {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
+    }),
+  /** Replaces the server's admin password with a random one and returns it, once. */
+  generateAdminPassword: (id: number) =>
+    request<{ password: string; restartNeeded: boolean }>(
+      `/api/servers/${id}/admin-password/generate`,
+      { method: "POST" },
+    ),
   /** Restart in so many minutes; the players are warned on the way. */
   requestRestart: (id: number, minutes: number) =>
     request<{ adhocRestartAt: number }>(`/api/servers/${id}/restart-warned`, {

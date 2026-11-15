@@ -189,6 +189,13 @@ func GetProblem(id int64) (*Problem, error) {
 	return p, err
 }
 
+// HasOpenProblem reports whether a problem with this key is open.
+func HasOpenProblem(dedupKey string) (bool, error) {
+	var n int
+	err := db.QueryRow(`SELECT COUNT(*) FROM problems WHERE dedup_key = ? AND resolved_at = 0`, dedupKey).Scan(&n)
+	return n > 0, err
+}
+
 // ListProblems returns problems, newest activity first. Open ones only unless
 // includeResolved is set.
 func ListProblems(includeResolved bool, limit int) ([]Problem, error) {

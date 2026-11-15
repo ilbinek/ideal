@@ -224,17 +224,21 @@ func DefaultServerCfg(hostname string) string {
 	if hostname == "" {
 		hostname = "Arma 3 Server"
 	}
+	// Each server gets passwords of its own. Older versions wrote the same
+	// admin password into every server's config. A quote in the name is
+	// doubled, as the config's strings want it; written as it is, it ended the
+	// string early and the game could not read the file.
 	return fmt.Sprintf(`hostname = "%s";
 password = "";
-passwordAdmin = "admin123";
-serverCommandPassword = "";
+passwordAdmin = "%s";
+serverCommandPassword = "%s";
 maxPlayers = 32;
 verifySignatures = 2;
 allowedFilePatching = 0;
 BattlEye = 1;
 headlessClients[] = {"127.0.0.1"};
 localClient[] = {"127.0.0.1"};
-`, hostname)
+`, cfgEscape(hostname), randomPassword(16), randomPassword(24))
 }
 
 // DefaultBasicCfg returns a minimal basic.cfg template.

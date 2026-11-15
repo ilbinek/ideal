@@ -245,3 +245,26 @@ func TestLowDiskCheckCanBeTurnedOff(t *testing.T) {
 		t.Fatal("turning the check off closes the problem")
 	}
 }
+
+// A problem that is for the inbox only is stored like any other but not
+// announced, and a check that repeats does not count it again.
+func TestInboxOnlyAndRaiseOnce(t *testing.T) {
+	sent := setup(t)
+	r := Report{Kind: KindWeakAdminPassword, Severity: SeverityWarning, SubjectType: SubjectServer, SubjectID: 3, SubjectName: "Main", Title: "Default password", InboxOnly: true}
+	RaiseOnce(r)
+	RaiseOnce(r)
+	if list := open(t); len(list) != 1 || list[0].Count != 1 {
+		t.Fatalf("open: %+v", list)
+	}
+	if len(*sent) != 0 {
+		t.Errorf("announced although it is for the inbox only: %+v", *sent)
+	}
+	Resolve(KindWeakAdminPassword, SubjectServer, 3)
+	if list := open(t); len(list) != 0 {
+		t.Fatalf("not resolved: %+v", list)
+	}
+	RaiseOnce(r)
+	if list := open(t); len(list) != 1 {
+		t.Errorf("not raised again after it was resolved: %+v", list)
+	}
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -7,11 +7,12 @@ import {
   Check,
   CheckCheck,
   CheckCircle2,
+  KeyRound,
   Loader2,
   X,
   XCircle,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { cn, formatDate } from "@/lib/utils";
 import { useProblems } from "@/hooks/useProblems";
 import { ExitSummaryDetails } from "@/components/ExitSummaryDetails";
@@ -20,11 +21,20 @@ import { QueryError } from "@/components/QueryError";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import type { Problem } from "@/lib/types";
 
 /** Kinds that describe a lasting state: they close by themselves once it ends. */
-const CONDITIONS = new Set(["steam_login", "low_disk"]);
+const CONDITIONS = new Set(["steam_login", "low_disk", "server_frozen", "agent_missing", "weak_admin_password"]);
 
 function when(unixSeconds: number): string {
   return unixSeconds > 0 ? formatDate(new Date(unixSeconds * 1000).toISOString()) : "—";
@@ -47,6 +57,82 @@ function subjectLink(p: Problem): { to: string; label: string } | null {
     default:
       return null;
   }
+}
+
+/** A new admin password that was just generated, to be shown once. */
+interface NewAdminPassword {
+  serverName: string;
+  password: string;
+  restartNeeded: boolean;
+}
+
+/**
+ * Where a generated password is handed for showing. The dialog belongs to the
+ * page and not to the problem's card: generating the password resolves the
+ * problem, and the card goes away with it.
+ */
+const ShowNewPassword = createContext<(result: NewAdminPassword) => void>(() => {});
+
+/**
+ * The fix for a server that still has the admin password every old install
+ * shared: a new random one, written to its config and shown once.
+ */
+function NewAdminPasswordButton({ serverId, serverName }: { serverId: number; serverName: string }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const show = useContext(ShowNewPassword);
+  const generate = useMutation({
+    mutationFn: () => api.generateAdminPassword(serverId),
+    onSuccess: (res) => {
+      show({ serverName, ...res });
+      queryClient.invalidateQueries({ queryKey: ["problems"] });
+      queryClient.invalidateQueries({ queryKey: ["serverConfig", serverId] });
+    },
+    onError: (e) =>
+      toast.error("The password was not changed", e instanceof ApiError ? e.message : undefined),
+  });
+  return (
+    <Button size="sm" disabled={generate.isPending} onClick={() => generate.mutate()}>
+      {generate.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <KeyRound className="size-3.5" />}
+      Generate a new one
+    </Button>
+  );
+}
+
+function NewAdminPasswordDialog({
+  result,
+  onClose,
+}: {
+  result: NewAdminPassword | null;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={!!result} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>New admin password for {result?.serverName}</DialogTitle>
+          <DialogDescription>
+            It has been written to the server's server.cfg as passwordAdmin. You can read it there
+            at any time, on the server's Config tab.
+          </DialogDescription>
+        </DialogHeader>
+        <p className="select-all rounded-md border border-border bg-muted px-3 py-2 font-mono text-sm">
+          {result?.password}
+        </p>
+        {result?.restartNeeded && (
+          <p className="text-sm text-muted-foreground">
+            The server is running and reads its config only when it starts: until its next restart
+            the old password still works.
+          </p>
+        )}
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button>Done</Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function ProblemCard({
@@ -123,6 +209,9 @@ function ProblemCard({
               </Link>
             </Button>
           )}
+          {!resolved && problem.kind === "weak_admin_password" && (
+            <NewAdminPasswordButton serverId={problem.subjectId} serverName={problem.subjectName} />
+          )}
           {!resolved && !seen && (
             <Button
               size="sm"
@@ -150,6 +239,7 @@ export function Problems() {
   const queryClient = useQueryClient();
   const live = useProblems();
   const [showHistory, setShowHistory] = useState(false);
+  const [newPassword, setNewPassword] = useState<NewAdminPassword | null>(null);
 
   const history = useQuery({
     queryKey: ["problems", "all"],
@@ -184,7 +274,9 @@ export function Problems() {
     : [];
 
   return (
+    <ShowNewPassword.Provider value={setNewPassword}>
     <div className="flex flex-col gap-6">
+      <NewAdminPasswordDialog result={newPassword} onClose={() => setNewPassword(null)} />
       <PageHeader
         title="Problems"
         description="What went wrong and still needs attention: failed downloads and installs, servers that would not start or exited, a Steam login that expired, a disk running full. New problems are also sent to Discord when a webhook is set."
@@ -257,5 +349,6 @@ export function Problems() {
         </div>
       )}
     </div>
+    </ShowNewPassword.Provider>
   );
 }

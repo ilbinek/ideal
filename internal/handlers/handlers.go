@@ -146,6 +146,7 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("GET /api/servers/{id}/status", apiServerAdmin(ServerStatusHandler))
 	mux.HandleFunc("GET /api/servers/{id}/launch", apiServerAdmin(ServerLaunchPreviewHandler))
 	mux.HandleFunc("GET /api/servers/{id}/disk", apiServerAdmin(GetServerDiskHandler))
+	mux.HandleFunc("POST /api/servers/{id}/admin-password/generate", apiServerAdmin(GenerateAdminPasswordHandler))
 
 	// Server mods
 	mux.HandleFunc("GET /api/servers/{id}/mods", apiServerAdmin(GetServerModsHandler))

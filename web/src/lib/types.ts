@@ -423,6 +423,47 @@ export interface ServerStatusSnapshot {
   drift?: DriftItem[];
   /** Connected players, when something can tell. Absent means unknown, not zero. */
   players?: number;
+  /** What the server add-on reports, while the server runs. */
+  agent?: AgentStatus;
+}
+
+/** The server add-on's state for a running server, and what it reports. */
+export interface AgentStatus {
+  /**
+   * off: switched off for this server. unavailable: this build or this server
+   * binary cannot have it. waiting: not reported in (yet). connected: reported
+   * in, no mission. playing: a mission runs. frozen: its game loop went quiet.
+   */
+  state: "off" | "unavailable" | "waiting" | "connected" | "playing" | "frozen";
+  reason?: string;
+  mission?: string;
+  world?: string;
+  /** Unix seconds. */
+  missionSince?: number;
+  players: number;
+  headless: number;
+  units: number;
+  fps: number;
+  fpsMin: number;
+  /** Unix seconds of the game loop's last sign of life. */
+  lastTick?: number;
+}
+
+export interface AgentPlayer {
+  uid: string;
+  name: string;
+  headless: boolean;
+  /** 0 no, 1 voted in, 2 logged in. */
+  admin: number;
+}
+
+export interface ServerAgentInfo {
+  /** The server's own switch; takes effect at its next start. */
+  enabled: boolean;
+  /** Whether this build of Ideal carries the add-on, and why not. */
+  available: boolean;
+  reason?: string;
+  players: AgentPlayer[];
 }
 
 /** One way a running server's content differs from what a start would load now. */
@@ -506,7 +547,10 @@ export type ProblemKind =
   | "gave_up"
   | "steam_login"
   | "low_disk"
-  | "no_space";
+  | "no_space"
+  | "server_frozen"
+  | "agent_missing"
+  | "weak_admin_password";
 
 /** What a problem is about; it decides where the problem links to and who sees it. */
 export type ProblemSubject = "server" | "mod" | "branch" | "steam" | "host" | "downloads" | "";
@@ -547,6 +591,8 @@ export interface MonitorSettings {
   lowDiskWarnGb: number;
   /** Downloads and installs leave this many GB of the data disk free. 0 = off. */
   diskReserveGb: number;
+  /** Seconds a server in a mission may go without a game tick before it counts as frozen. */
+  frozenAfterSec: number;
 }
 
 /** The disk that holds Ideal's data, and what the downloaded content takes of it. */

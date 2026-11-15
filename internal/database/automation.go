@@ -39,6 +39,11 @@ const (
 	// empty), or called such a request off.
 	EventRestartRequested = "restart_requested"
 	EventRestartCancelled = "restart_cancelled"
+	// The server add-on was switched on or off for the server, and the
+	// server's admin password was replaced with a generated one.
+	EventAgentEnabled         = "agent_enabled"
+	EventAgentDisabled        = "agent_disabled"
+	EventAdminPasswordChanged = "admin_password_changed"
 )
 
 // maxEventsPerServer caps each server's history.

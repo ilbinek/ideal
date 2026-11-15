@@ -146,6 +146,8 @@ func main() {
 			"  the demonstrated exploit. Ideal itself is built with MPTCP disabled (godebug multipathtcp=0).")
 	}
 
+	go server.CheckAdminPasswords()
+
 	// Last, so nothing is started by a run that's about to exit over bad settings.
 	automation.Default.Start()
 	problems.StartMonitor()

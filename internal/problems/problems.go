@@ -31,6 +31,14 @@ const (
 	// KindNoSpace: a download was not started because it would have filled
 	// the disk. Raised once for the queue, not once per mod.
 	KindNoSpace = "no_space"
+	// KindServerFrozen: a mission runs but the game loop has given no sign of
+	// life for a while. KindAgentMissing: the server add-on is switched on but
+	// has not reported in after the server started. KindWeakAdminPassword: the
+	// server's config still has the admin password every old install shared.
+	// All three are states of a server and close by themselves.
+	KindServerFrozen      = "server_frozen"
+	KindAgentMissing      = "agent_missing"
+	KindWeakAdminPassword = "weak_admin_password"
 )
 
 // What a problem is about. It decides who may see it.
@@ -60,8 +68,11 @@ const keepResolved = 30 * 24 * time.Hour
 // true until something changes, so they are announced once, not at every check,
 // and they close by themselves when the state ends.
 var conditions = map[string]bool{
-	KindSteamLogin: true,
-	KindLowDisk:    true,
+	KindSteamLogin:        true,
+	KindLowDisk:           true,
+	KindServerFrozen:      true,
+	KindAgentMissing:      true,
+	KindWeakAdminPassword: true,
 }
 
 // IsCondition reports whether a kind describes a lasting state.
@@ -87,6 +98,10 @@ type Report struct {
 	// Excerpt is a few lines of log to show with the Discord notice. It is not
 	// stored on its own; keep what the inbox should show in Data.
 	Excerpt string
+	// InboxOnly keeps the problem out of Discord. It is for the few problems
+	// that name a weakness an outsider could use: a channel is read by more
+	// people than the inbox is.
+	InboxOnly bool
 }
 
 // Seams for tests.
@@ -130,7 +145,7 @@ func Raise(r Report) {
 	if err != nil {
 		log.Printf("[PROBLEMS] could not record %q (%s): %v", r.Title, r.SubjectName, err)
 	}
-	if created || !condition {
+	if (created || !condition) && !r.InboxOnly {
 		send(notify.Message{
 			Title:        r.Title,
 			SubjectLabel: subjectLabels[r.SubjectType],
@@ -143,6 +158,16 @@ func Raise(r Report) {
 	if err == nil {
 		changed()
 	}
+}
+
+// RaiseOnce is Raise for a check that runs again and again while a state
+// lasts: it does nothing when the problem is open already. Raise itself would
+// count every such check as another occurrence.
+func RaiseOnce(r Report) {
+	if open, err := database.HasOpenProblem(dedupKey(r.Kind, r.SubjectType, r.SubjectID)); err == nil && open {
+		return
+	}
+	Raise(r)
 }
 
 // Resolve closes the open problem of this kind about this subject, if any: the
