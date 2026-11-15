@@ -245,6 +245,8 @@ The binary also takes a few commands instead of running: `ideal reset-password` 
 
 Default ports per server: game `2302`, Steam query `2303` (Steam defaults to game port + 1 if omitted).
 
+**Extra launch parameters** are added after the ones Ideal builds. Options Ideal sets itself and then relies on (`-port`, `-steamPort`, `-cfg`, `-config`, `-profiles`, `-name`) are refused there, with a pointer to where each is set instead; ones saved before this check keep working until the parameters are next changed.
+
 **Editing a server.** Each tab that can be edited has its own Save button, enabled only while something is unsaved, and saving says whether it worked. Leaving a tab, the page or the browser tab with unsaved changes asks first, as does opening another file on the Config tab. The open tab is part of the address (`/servers/3?tab=mods`), so a reload or a shared link lands on it.
 
 **Mods tab.** *Add mods* opens a picker over the mod catalog with a search box: tick as many as you need and choose how they are loaded. The list is the load order, top first; drag a row by its handle or use the arrows to move it. Nothing changes on the server until **Save & provision**.
@@ -252,7 +254,7 @@ Default ports per server: game `2302`, Steam query `2303` (Steam defaults to gam
 **Restart needed.** A running server keeps the mod and game files it was started with, so an update does not reach it until it restarts. Ideal marks such a server **restart needed**, on the server list and on its page, and says what changed since it started: the game files, mods updated, mods added to or removed from its list. From the notice you can **Restart now**, or **Restart later**:
 
 - **In a while, with a warning** (5 to 60 minutes): the players are told in chat at once, and again at the warning times set on the Automation tab, then the server restarts. This works with automation paused, because you asked for it. The warnings need RCON; without it the server restarts unannounced.
-- **When the server is empty**: the server restarts once nobody has been connected for a minute. Ideal has to know the player count for this, which it only does through the server add-on.
+- **When the server is empty**: the server restarts once nobody has been connected for a minute. Ideal has to know the player count for this, which it only does through [the server add-on](#the-server-add-on).
 
 The notice shows a planned restart with a **Call off** button; players who were warned are told that it is off. Stopping, starting or restarting the server by hand replaces a planned restart. A planned restart whose time passed while Ideal was not running is dropped, not caught up. The **Later** button next to Restart offers the same at any time, not only when a restart is needed. Changes to `server.cfg`, launch parameters and Creator DLC updates are not tracked by the notice.
 
@@ -278,13 +280,31 @@ Automatic starts use the newest downloaded mods and branch files, just like a ma
 
 **When a server exits unexpectedly**, its History entry and its problem carry **Crash details**: how the process ended (the exit code, or on Linux the signal that killed it, put into words where Ideal knows the meaning), how long it had been up, the names of crash dump files (`.mdmp`, `.bidmp`, `core`) written during that run, and the last 40 lines of its log. The Discord notice has the reason and as many of the last lines as fit. For a server that Ideal picked back up after its own restart, the exit code is not known, because only the program that started a process can read it.
 
-Ideal only notices a server has gone when its process exits, so a frozen server isn't restarted.
+Ideal only restarts a server whose process has exited. A frozen server, one whose process is there but whose game loop has stopped, is noticed through [the server add-on](#the-server-add-on) and reported, but not restarted.
 
 **Graceful shutdown.** Stop, Restart and planned restarts try each of these in turn, moving on if the server is still up:
 
 1. **BattlEye RCON** `#shutdown`, waiting up to 45s. This needs BattlEye on and RCON set up: the Automation tab reads the password and port from the server's BattlEye config, and **Generate RCON settings** adds any that are missing without changing existing values. Generated settings take effect the next time the server starts. RCON is also what lets players be warned before a planned restart, using the offsets you set; without it they get no warning.
 2. **Asking the OS to close it**, waiting up to 30s: closing its window on Windows, or a signal on Linux and Docker.
 3. **A hard kill**.
+
+### The server add-on
+
+Ideal loads a small add-on of its own into the servers it starts. It is a server mod (`-serverMod`), so players neither get it nor need it, and headless clients do not load it. Through it Ideal learns what the process alone cannot tell:
+
+- **who is connected**: the player count on the server list and the server's page, and on the Overview tab the names and Steam IDs. Headless clients are counted apart;
+- **the mission**, how long it has been running, the server's frame rate and its number of units;
+- **whether the game loop is alive.** A server in a mission sends a sign of life every second. When none has come for 5 minutes (**Settings → Problem checks**, 1 to 60 minutes) the server is marked **frozen**, its History says so, and a problem is raised, which closes by itself when the server ticks again. Ideal does not restart a frozen server: a long mission load or a save can look the same for a while. A server without a mission has no game loop to watch and is never called frozen.
+
+It works by itself: the add-on is part of Ideal's binary, is written to `servers/<slug>/ideal_agent/` at each start and added to the end of the server mods. Nothing is installed into the game or the branch. The Overview tab shows its state and has the switch to leave it out for one server; the switch takes effect at the next start. It needs a 64-bit server binary, and a build of Ideal that carries the add-on's library (the releases for Linux and Windows on amd64 do).
+
+**How it talks to Ideal.** The add-on connects from the server to Ideal on a port of its own, on `127.0.0.1` only, never the other way round, so no port is opened on the server and nothing is reachable from the network. Each start gives the server a new random token in its environment; Ideal keeps only a hash of it, and the token is never written to a file. A server that keeps running while Ideal restarts reconnects by itself.
+
+**`serverCommandPassword`.** The add-on needs one for admin commands. If the server's `server.cfg` has none or an empty one, Ideal fills in a random one at the next start; one you set is left alone.
+
+**If it does not report in.** Five minutes after a start without a word from the add-on, Ideal raises *The server add-on has not reported in*. The server's RPT says whether the add-on loaded: its lines start with `[IDEAL]`. A `-serverMod=` of your own among the extra launch parameters can take the place of the list Ideal builds; server mods belong on the Mods tab.
+
+**The admin password.** A new server's `server.cfg` gets a random `passwordAdmin` and `serverCommandPassword`. Older versions wrote `admin123` into every server; for each server that still has it, Problems shows *Server still has the default admin password* with **Generate a new one**, which writes a random password into the config and shows it once (the Config tab shows it at any time). A running server uses the new password from its next start. This warning is not sent to Discord.
 
 ### Logs
 
@@ -311,12 +331,15 @@ The bell in the header opens **Problems**: what went wrong and has not been deal
 | **Gave up restarting server** | Ideal stopped retrying after 5 failures in 15 minutes. | The server next starts, or you dismiss it. |
 | **Steam login needed** | A download or install needs the Steam login and there is none, or the saved one stopped working. | A Steam session works again. |
 | **Disk space is running low** | The disk that holds Ideal's data folder has less free space than the level in **Settings → Problem checks** (10 GB by default; 0 turns the check off). | Free space is back about a tenth above that level. |
+| **Server looks frozen** | A server in a mission has given no sign of life from its game loop for the time set in **Settings → Problem checks** (5 minutes by default). Needs [the server add-on](#the-server-add-on). | The server ticks again, or stops. |
+| **The server add-on has not reported in** | A server has been running for 5 minutes and its add-on has not connected. | The add-on connects, or the server stops. |
+| **Server still has the default admin password** | A server's `server.cfg` has `passwordAdmin = "admin123"`. | The config has another password. |
 
 - **Repeats fold into one entry** with a count. A repeat of something you had acknowledged counts as new again.
-- **Acknowledge** marks a problem as seen; it stays listed until it is resolved. **Dismiss** removes it. *Steam login needed* and *Disk space is running low* cannot be dismissed, because they would only come back at the next check: they close by themselves once fixed.
+- **Acknowledge** marks a problem as seen; it stays listed until it is resolved. **Dismiss** removes it. Problems that describe a state (*Steam login needed*, *Disk space is running low*, a frozen server, a missing add-on, the default admin password) cannot be dismissed, because they would only come back at the next check: they close by themselves once fixed.
 - **Show resolved** lists what was resolved in the last 30 days, and by whom.
 - **Who sees what:** server problems are shown to whoever may manage that server, mod and download problems to the mods role, branch problems to the branches role. The Steam login and disk space are shown to full admins.
-- **Discord:** with a webhook set in Settings, every new problem is sent there too. Something that happens (an exit, a failed download) is sent each time; a state that lasts (no Steam login, low disk) is sent once when it begins. Mod and branch update notices are sent as before.
+- **Discord:** with a webhook set in Settings, every new problem is sent there too, except the default admin password, which would tell a whole channel which server can be taken over. Something that happens (an exit, a failed download) is sent each time; a state that lasts (no Steam login, low disk) is sent once when it begins. Mod and branch update notices are sent as before.
 
 ### 3. Mods and modsets
 
@@ -382,7 +405,7 @@ Point your A3Sync repository at that directory.
 ├── keys/                 # Keys for legacy/manual startup-command flows
 ├── a3sync/               # Generated A3Sync repository
 ├── arma3/branches/       # Installed dedicated server branches
-├── servers/<slug>/       # Per-server instances (configs, mods, logs, missions)
+├── servers/<slug>/       # Per-server instances (configs, mods, logs, missions, ideal_agent/)
 ├── docker/arma-runtime/  # Dockerfile for the Linux Arma runtime image
 ├── web/                  # React SPA source
 ├── web/dist/             # Built SPA (embedded via go:embed; not committed)
@@ -446,6 +469,8 @@ Both need a C compiler, as the SQLite driver already does. A build of Ideal made
 ### A stand-in for the game server
 
 `cmd/fakearma` builds a small program that takes the dedicated server's arguments, holds the game port and writes an RPT file, so that starting, stopping, restarting and crashing a server can be tried on a machine without Arma 3. Copy it into a branch's folder under the server binary's name (`arma3server_x64.exe` or `arma3server_x64`) and Ideal starts it like the real thing. A file `fakearma.ctl` in its profiles folder steers it: `exit 3`, `crash`, `log some text`. It is not part of a release.
+
+When Ideal has put its add-on into the server folder, the stand-in also plays the add-on's part, through the same code the real library is built from: it reports a mission, a frame rate and players, and answers Ideal's commands. More verbs steer that: `players 5`, `endmission`, `mission name.Altis`, `freeze` (the game loop goes quiet while the process stays) and `thaw`. This exercises Ideal's side and the library, not the add-on's scripts, which only the game can run.
 
 ### Production-like local run
 
