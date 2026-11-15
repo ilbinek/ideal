@@ -1,0 +1,3 @@
+# The add-on's scripts are packed into a PBO as they are, and that PBO should be
+# the same bytes whatever system the source was checked out on.
+agent/sqf/addon/** text eol=lf

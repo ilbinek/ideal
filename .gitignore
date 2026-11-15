@@ -17,6 +17,10 @@ web/dist/
 # Build output (distribution binaries)
 /dist/
 
+# The server add-on's library, built before Ideal is (the .dll and .so are
+# covered above; this is the C header the Go toolchain writes beside them)
+/internal/agentaddon/dist/**/*.h
+
 # Task runner cache
 .task/
 
