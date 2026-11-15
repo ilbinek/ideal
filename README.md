@@ -180,6 +180,15 @@ Steam credentials, downloader choice, and related options live in the SQLite dat
 
 A server whose stored value breaks one of these rules is listed in the log at start-up and will not start until the value is changed. A custom mod that is refused shows the reason on the server's Mods tab.
 
+### Ideal updates
+
+A release build knows its own version (shown at the bottom of the sidebar) and asks GitHub whether a newer release of Ideal has been published: once shortly after it starts, then every 6 hours. When one is out, full admins see a banner with a link to the release page. Closing the banner hides it in that browser until the next release.
+
+- The request goes to `api.github.com` from the machine Ideal runs on. It carries the running version and nothing else about the installation.
+- Ideal does not update itself. Download the new release and replace the binary by hand.
+- **Settings → Ideal updates** shows the running and the latest version, has a **Check now** button, and a switch to turn the check off.
+- A build that was not made from a release tag reports its version as `dev` and never checks.
+
 ### Environment variables
 
 | Variable | Purpose |
@@ -334,6 +343,14 @@ task run
 Opens Ideal with the embedded UI on the port from `config.json` (all interfaces unless `IDEAL_LISTEN` is set).
 
 Do **not** use bare `go build` without building the SPA first — the binary embeds `web/dist`, which is produced by `task web:build` / `task build`.
+
+### Making a release
+
+The version is stamped into the binary at build time (`-X arma3modmanager/internal/version.Version=vX.Y.Z`). Running installations compare it with the latest GitHub release to decide whether to show the update banner, so:
+
+1. Tag the commit `vX.Y.Z` (three numbers, with the `v`) and push the tag.
+2. Take the build artifacts from the CI run that the **tag** started. A run started by a push to `master` builds the same commit as version `dev`, and a `dev` binary never checks for updates.
+3. Create the GitHub release on that same tag, upload the artifacts, and publish it as a normal release. Drafts and pre-releases are not announced to running installations.
 
 ---
 
