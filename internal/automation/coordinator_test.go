@@ -3,11 +3,11 @@ package automation
 import (
 	"errors"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"arma3modmanager/internal/database"
+	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/server"
 )
 
@@ -92,7 +92,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, id: int(id), clock: t0, ops: &fakeOps{running: map[int]bool{}, startedAt: map[int]time.Time{}}}
 	h.c = newCoordinator(h.ops, func() time.Time { return h.clock })
 	h.c.spawn = func(fn func()) { fn() }
-	h.c.notify = func(title, _, _ string) {
+	h.c.notify = func(_ string, _ int, title, _ string) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.notified = append(h.notified, title)
@@ -440,36 +440,32 @@ func TestStatusViewReported(t *testing.T) {
 	}
 }
 
-func TestDiscordBlockedDoesNotDelayRestart(t *testing.T) {
-	release := make(chan struct{})
-	defer close(release)
-	var sends atomic.Int32
-	notifier := newDiscordNotifier(func(notification) error {
-		sends.Add(1)
-		<-release
-		return nil
-	})
-
+func TestCrashGoesToTheInboxWithoutDelayingTheRestart(t *testing.T) {
 	h := newHarness(t)
-	h.c.notify = notifier.enqueue
+	// The real reporter: it stores the problem and queues the Discord notice.
+	h.c.notify = raiseProblem
 	h.setToggles(false, true)
 
-	// The webhook hangs and the queue fills up, and yet nothing here may block.
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for i := 0; i < 40; i++ {
-			notifier.enqueue("x", "y", "z")
-		}
 		h.exit(t0.Add(-time.Minute))
 		h.advance(10 * time.Second)
 	}()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("a hanging webhook blocked the restart path")
+		t.Fatal("reporting the crash blocked the restart path")
 	}
 	if h.ops.starts != 1 {
 		t.Fatalf("starts %d", h.ops.starts)
+	}
+
+	open, err := database.ListProblems(false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 1 || open[0].Kind != problems.KindCrash || open[0].SubjectID != h.id || open[0].SubjectName != "Main" {
+		t.Fatalf("want the crash in the inbox, got %+v", open)
 	}
 }

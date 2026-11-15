@@ -11,6 +11,7 @@ import (
 	"arma3modmanager/internal/config"
 	"arma3modmanager/internal/database"
 	"arma3modmanager/internal/handlers"
+	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/server"
 	"arma3modmanager/internal/steam"
 	"arma3modmanager/internal/updatecheck"
@@ -46,6 +47,12 @@ func main() {
 	if err := steam.Default.Init(); err != nil {
 		log.Fatal("Failed to initialize Steam store:", err)
 	}
+
+	// A working Steam session ends the "Steam login needed" problem, however it
+	// came about.
+	steam.Default.SetLoggedInHook(func() {
+		problems.Resolve(problems.KindSteamLogin, problems.SubjectSteam, 0)
+	})
 
 	// Ensure addons directory exists
 	if err := utils.EnsureAddonsDirectory(); err != nil {
@@ -98,6 +105,7 @@ func main() {
 
 	// Last, so nothing is started by a run that's about to exit over bad settings.
 	automation.Default.Start()
+	problems.StartMonitor()
 
 	log.Printf("Starting Arma 3 Mod Manager on %s", addr)
 	if err := http.ListenAndServe(addr, root); err != nil {

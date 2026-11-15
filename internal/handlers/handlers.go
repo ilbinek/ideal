@@ -39,6 +39,18 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("GET /api/settings/site", apiFullAdmin(GetSiteSettingsHandler))
 	mux.HandleFunc("PUT /api/settings/site", apiFullAdmin(PutSiteSettingsHandler))
 
+	// Problems inbox: every signed-in user, each seeing only the problems about
+	// things they may manage.
+	mux.HandleFunc("GET /api/problems", apiAuth(ListProblemsHandler))
+	mux.HandleFunc("POST /api/problems/ack-all", apiAuth(AckAllProblemsHandler))
+	mux.HandleFunc("POST /api/problems/{id}/ack", apiAuth(AckProblemHandler))
+	mux.HandleFunc("POST /api/problems/{id}/dismiss", apiAuth(DismissProblemHandler))
+	mux.HandleFunc("GET /api/settings/monitor", apiFullAdmin(GetMonitorSettingsHandler))
+	mux.HandleFunc("PUT /api/settings/monitor", apiFullAdmin(PutMonitorSettingsHandler))
+
+	// The one live stream a page keeps open (servers, downloads, problems).
+	mux.HandleFunc("GET /api/events/stream", apiAuth(EventsStreamHandler))
+
 	// Ideal's own version and release check (full admin)
 	mux.HandleFunc("GET /api/app-update", apiFullAdmin(GetAppUpdateHandler))
 	mux.HandleFunc("POST /api/app-update/check", apiFullAdmin(CheckAppUpdateHandler))

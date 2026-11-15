@@ -16,6 +16,7 @@ import (
 	"arma3modmanager/internal/auth"
 	"arma3modmanager/internal/contentver"
 	"arma3modmanager/internal/database"
+	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/server"
 	"arma3modmanager/internal/utils"
 )
@@ -91,6 +92,7 @@ func DeleteBranchHandler(w http.ResponseWriter, r *http.Request) {
 	if err := os.RemoveAll(branch.InstallPath); err != nil {
 		log.Printf("[BRANCH] failed to remove install dir %s: %v", branch.InstallPath, err)
 	}
+	problems.Forget(problems.SubjectBranch, id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -529,6 +531,7 @@ func DeleteServerHandler(w http.ResponseWriter, r *http.Request) {
 	if err := os.RemoveAll(instanceDir); err != nil {
 		log.Printf("[SERVER] failed to remove instance dir: %v", err)
 	}
+	problems.Forget(problems.SubjectServer, id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

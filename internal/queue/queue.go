@@ -6,6 +6,8 @@ package queue
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"arma3modmanager/internal/contentver"
 	"arma3modmanager/internal/database"
 	"arma3modmanager/internal/depot"
+	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/server"
 	"arma3modmanager/internal/steam"
 )
@@ -163,9 +166,7 @@ func (m *Manager) worker() {
 		m.mu.Unlock()
 
 		if cfgErr != nil || config == nil {
-			for _, it := range batch {
-				m.setError(it, "Steam credentials not configured")
-			}
+			m.failBatch(batch, "Steam credentials not configured", nil)
 			m.broadcast()
 			continue
 		}
@@ -207,9 +208,7 @@ func (m *Manager) downloadGoSteamBatch(config *database.Config, batch []*Item) {
 
 	sess, err := steam.Default.EnsureSession(ctx, config.Username)
 	if err != nil {
-		for _, it := range batch {
-			m.setError(it, err.Error())
-		}
+		m.failBatch(batch, err.Error(), err)
 		return
 	}
 	store := steam.Default.Store()
@@ -219,7 +218,7 @@ func (m *Manager) downloadGoSteamBatch(config *database.Config, batch []*Item) {
 	for _, it := range batch {
 		gen, err := contentver.PrepareModDownload(it.ID, it.WorkshopID)
 		if err != nil {
-			m.setError(it, "Failed to prepare version: "+err.Error())
+			m.fail(it, "Failed to prepare version: "+err.Error())
 			continue
 		}
 		it.generation = gen
@@ -241,7 +240,7 @@ func (m *Manager) downloadGoSteamBatch(config *database.Config, batch []*Item) {
 			m.finishGoSteamItem(it)
 		case "error":
 			contentver.AbortModDownload(it.ID, it.WorkshopID, it.generation)
-			m.setError(it, u.Message)
+			m.fail(it, u.Message)
 			m.broadcast()
 		default:
 			m.mu.Lock()
@@ -266,17 +265,21 @@ func (m *Manager) downloadGoSteamBatch(config *database.Config, batch []*Item) {
 	if err := depot.DownloadBatchGoSteam(ctx, sess, store, ids, cfg, onProgress); err != nil {
 		log.Printf("[QUEUE] gosteam batch failed: %v", err)
 		// Mark anything still in flight (never reported complete/error) as failed.
+		var unfinished []*Item
 		for _, it := range batch {
 			m.mu.Lock()
 			pending := it.Status == StatusDownloading
 			m.mu.Unlock()
 			if pending {
 				contentver.AbortModDownload(it.ID, it.WorkshopID, it.generation)
-				m.setError(it, "Download failed: "+err.Error())
+				unfinished = append(unfinished, it)
 			}
 		}
+		m.failBatch(unfinished, "Download failed: "+err.Error(), err)
 		m.broadcast()
+		return
 	}
+	problems.Resolve(problems.KindDownloadFailed, problems.SubjectDownloads, 0)
 }
 
 // finishGoSteamItem records a completed gosteam download in the DB and refreshes
@@ -285,12 +288,13 @@ func (m *Manager) finishGoSteamItem(it *Item) {
 	if err := contentver.FinalizeModDownload(it.ID, it.WorkshopID, it.generation); err != nil {
 		log.Printf("[QUEUE] failed to finalize mod %s: %v", it.WorkshopID, err)
 		contentver.AbortModDownload(it.ID, it.WorkshopID, it.generation)
-		m.setError(it, "Failed to finalize download: "+err.Error())
+		m.fail(it, "Failed to finalize download: "+err.Error())
 		m.broadcast()
 		return
 	}
 	server.RescanKeysForMod(it.ID)
 	server.RefreshModSignature(it.ID)
+	problems.Resolve(problems.KindDownloadFailed, problems.SubjectMod, it.ID)
 
 	m.mu.Lock()
 	it.Status = StatusDone
@@ -303,13 +307,13 @@ func (m *Manager) finishGoSteamItem(it *Item) {
 func (m *Manager) download(item *Item) {
 	config, err := database.GetConfig()
 	if err != nil || config == nil {
-		m.setError(item, "Steam credentials not configured")
+		m.fail(item, "Steam credentials not configured")
 		return
 	}
 
 	gen, err := contentver.PrepareModDownload(item.ID, item.WorkshopID)
 	if err != nil {
-		m.setError(item, "Failed to prepare version: "+err.Error())
+		m.fail(item, "Failed to prepare version: "+err.Error())
 		return
 	}
 	item.generation = gen
@@ -347,18 +351,19 @@ func (m *Manager) download(item *Item) {
 	if dlErr != nil {
 		log.Printf("[QUEUE] download failed for %s: %v", item.Name, dlErr)
 		contentver.AbortModDownload(item.ID, item.WorkshopID, item.generation)
-		m.setError(item, "Download failed: "+dlErr.Error())
+		m.fail(item, "Download failed: "+dlErr.Error())
 		return
 	}
 
 	if err := contentver.FinalizeModDownload(item.ID, item.WorkshopID, item.generation); err != nil {
 		log.Printf("[QUEUE] failed to finalize mod %s: %v", item.WorkshopID, err)
 		contentver.AbortModDownload(item.ID, item.WorkshopID, item.generation)
-		m.setError(item, "Failed to finalize download: "+err.Error())
+		m.fail(item, "Failed to finalize download: "+err.Error())
 		return
 	}
 	server.RescanKeysForMod(item.ID)
 	server.RefreshModSignature(item.ID)
+	problems.Resolve(problems.KindDownloadFailed, problems.SubjectMod, item.ID)
 
 	m.mu.Lock()
 	item.Status = StatusDone
@@ -372,6 +377,47 @@ func (m *Manager) setError(item *Item, msg string) {
 	item.Status = StatusError
 	item.Message = msg
 	m.mu.Unlock()
+}
+
+// fail marks one mod as failed and puts it in the problems inbox.
+func (m *Manager) fail(item *Item, msg string) {
+	m.setError(item, msg)
+	problems.Raise(problems.Report{
+		Kind:        problems.KindDownloadFailed,
+		SubjectType: problems.SubjectMod,
+		SubjectID:   item.ID,
+		SubjectName: item.Name,
+		Title:       "Mod download failed",
+		Detail:      msg,
+	})
+}
+
+// failBatch marks several mods as failed for one shared reason. That is one
+// problem, not one per mod: a missing Steam login would otherwise fill the inbox
+// and Discord with the same message for every mod in the queue.
+func (m *Manager) failBatch(items []*Item, msg string, cause error) {
+	if len(items) == 0 {
+		return
+	}
+	for _, it := range items {
+		m.setError(it, msg)
+	}
+	waiting := fmt.Sprintf("%d mod download(s) could not start.", len(items))
+	if errors.Is(cause, steam.ErrLoginRequired) {
+		problems.Raise(problems.Report{
+			Kind:        problems.KindSteamLogin,
+			SubjectType: problems.SubjectSteam,
+			Title:       "Steam login needed",
+			Detail:      msg + ". " + waiting,
+		})
+		return
+	}
+	problems.Raise(problems.Report{
+		Kind:        problems.KindDownloadFailed,
+		SubjectType: problems.SubjectDownloads,
+		Title:       "Mod downloads failed",
+		Detail:      msg + ". " + waiting,
+	})
 }
 
 // Snapshot returns the current queue state.

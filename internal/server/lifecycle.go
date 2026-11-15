@@ -15,6 +15,7 @@ import (
 
 	"arma3modmanager/internal/contentver"
 	"arma3modmanager/internal/database"
+	"arma3modmanager/internal/problems"
 )
 
 // instState records who owns an instance's shutdown. The first claim wins, which
@@ -106,10 +107,31 @@ func (m *Manager) Start(serverID int, by Actor) error {
 	err := m.startInner(op, serverID)
 	if err != nil {
 		recordEvent(serverID, database.EventStartFailed, by, err.Error())
+		reportStartFailure(serverID, "Server failed to start", err)
 		return err
 	}
 	recordEvent(serverID, database.EventStarted, by, "")
 	return nil
+}
+
+// reportStartFailure puts a failed start in the problems inbox. A start that
+// someone called off, or that found the server already up, is not a problem.
+func reportStartFailure(serverID int, title string, err error) {
+	if err == nil || errors.Is(err, ErrAlreadyRunning) || errors.Is(err, context.Canceled) {
+		return
+	}
+	name := fmt.Sprintf("Server %d", serverID)
+	if srv, dbErr := database.GetServer(serverID); dbErr == nil {
+		name = srv.Name
+	}
+	problems.Raise(problems.Report{
+		Kind:        problems.KindStartFailed,
+		SubjectType: problems.SubjectServer,
+		SubjectID:   serverID,
+		SubjectName: name,
+		Title:       title,
+		Detail:      err.Error(),
+	})
 }
 
 // StartSystem starts a server on Ideal's own initiative. guard runs once the
@@ -252,6 +274,9 @@ func (m *Manager) startInner(op *serverOp, serverID int) error {
 	_ = database.UpdateServerStatus(serverID, database.ServerStatusRunning, started.proc.pid, started.rptPath)
 	m.broadcast()
 	m.noteContentChange(serverID)
+	// It is up, so whatever kept it from starting before is over.
+	problems.Resolve(problems.KindStartFailed, problems.SubjectServer, serverID)
+	problems.Resolve(problems.KindGaveUp, problems.SubjectServer, serverID)
 
 	go m.watchServer(serverID, gen)
 	if started.resolveRPT {
@@ -773,6 +798,7 @@ func (m *Manager) Restart(serverID int, by Actor) error {
 		recordEvent(serverID, database.EventStopped, by, "restart cancelled")
 	case attempted:
 		recordEvent(serverID, database.EventStartFailed, by, err.Error())
+		reportStartFailure(serverID, "Server failed to come back from a restart", err)
 	default:
 		recordEvent(serverID, database.EventStopFailed, by, err.Error())
 	}

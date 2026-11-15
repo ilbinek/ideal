@@ -146,6 +146,9 @@ func migrate() error {
 	if err := migrateAppUpdate(); err != nil {
 		return err
 	}
+	if err := migrateProblems(); err != nil {
+		return err
+	}
 	return migrateUsers()
 }
 

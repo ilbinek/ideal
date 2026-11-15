@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"arma3modmanager/internal/contentver"
 	"arma3modmanager/internal/database"
 	"arma3modmanager/internal/depot"
+	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/steam"
 	"arma3modmanager/internal/steamcmdinfo"
 	"arma3modmanager/internal/utils"
@@ -113,11 +115,15 @@ func (b *BranchInstaller) Install(branchID int) error {
 }
 
 func (b *BranchInstaller) runInstall(branchID int) {
+	branchName := fmt.Sprintf("Branch %d", branchID)
+	loginNeeded := false
 	defer func() {
 		b.mu.Lock()
 		b.installing = false
+		errMsg := b.errMsg
 		b.mu.Unlock()
 		b.broadcast()
+		reportInstallOutcome(branchID, branchName, errMsg, loginNeeded)
 	}()
 
 	branch, err := database.GetBranch(branchID)
@@ -125,6 +131,7 @@ func (b *BranchInstaller) runInstall(branchID int) {
 		b.setError("branch not found")
 		return
 	}
+	branchName = branch.Name
 
 	config, err := database.GetConfig()
 	if err != nil || config == nil {
@@ -223,6 +230,7 @@ func (b *BranchInstaller) runInstall(branchID int) {
 
 	outcome := <-installDone
 	if outcome.err != nil {
+		loginNeeded = errors.Is(outcome.err, steam.ErrLoginRequired)
 		contentver.AbortBranchInstall(branchID, branch.InstallPath, generation)
 		// Prefer the real download/update failure even if an older server binary
 		// is still on disk (e.g. CDN HTTP 503 mid-update).
@@ -276,6 +284,30 @@ func (b *BranchInstaller) runInstall(branchID int) {
 	b.errMsg = ""
 	b.mu.Unlock()
 	b.broadcast()
+}
+
+// reportInstallOutcome keeps the problems inbox in step with how an install ended.
+func reportInstallOutcome(branchID int, branchName, errMsg string, loginNeeded bool) {
+	switch {
+	case errMsg == "":
+		problems.Resolve(problems.KindBranchInstallFailed, problems.SubjectBranch, branchID)
+	case loginNeeded:
+		problems.Raise(problems.Report{
+			Kind:        problems.KindSteamLogin,
+			SubjectType: problems.SubjectSteam,
+			Title:       "Steam login needed",
+			Detail:      fmt.Sprintf("%s. The install of branch %q could not start.", errMsg, branchName),
+		})
+	default:
+		problems.Raise(problems.Report{
+			Kind:        problems.KindBranchInstallFailed,
+			SubjectType: problems.SubjectBranch,
+			SubjectID:   branchID,
+			SubjectName: branchName,
+			Title:       "Branch install failed",
+			Detail:      errMsg,
+		})
+	}
 }
 
 func (b *BranchInstaller) setError(msg string) {

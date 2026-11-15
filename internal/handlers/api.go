@@ -19,6 +19,7 @@ import (
 	"arma3modmanager/internal/database"
 	"arma3modmanager/internal/depot"
 	"arma3modmanager/internal/parser"
+	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/queue"
 	"arma3modmanager/internal/server"
 	"arma3modmanager/internal/updatecheck"
@@ -480,7 +481,11 @@ func deleteModFilesAndRecord(id int) error {
 		}
 	}
 
-	return database.DeleteMod(id)
+	if err := database.DeleteMod(id); err != nil {
+		return err
+	}
+	problems.Forget(problems.SubjectMod, id)
+	return nil
 }
 
 func DeleteModAPIHandler(w http.ResponseWriter, r *http.Request) {

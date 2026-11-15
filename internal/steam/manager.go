@@ -57,6 +57,8 @@ type Manager struct {
 	guardCh   chan string
 	cancel    context.CancelFunc
 
+	onLoggedIn func()
+
 	subMu sync.Mutex
 	subs  map[chan State]struct{}
 }
@@ -183,6 +185,46 @@ func (m *Manager) runLogin(ctx context.Context, store *state.Store, guardCh chan
 	}
 	m.mu.Unlock()
 	m.broadcast()
+	if err == nil {
+		m.loggedIn()
+	}
+}
+
+// ErrLoginRequired means downloads cannot go ahead until someone logs in to
+// Steam from Settings: there is no saved login, or the saved one stopped working.
+// Errors from EnsureSession match it with errors.Is.
+var ErrLoginRequired = errors.New("steam login required")
+
+type loginRequiredError struct {
+	msg   string
+	cause error
+}
+
+func (e *loginRequiredError) Error() string {
+	if e.cause != nil {
+		return e.msg + ": " + e.cause.Error()
+	}
+	return e.msg
+}
+
+func (e *loginRequiredError) Is(target error) bool { return target == ErrLoginRequired }
+func (e *loginRequiredError) Unwrap() error        { return e.cause }
+
+// SetLoggedInHook registers a callback for every time a Steam session is
+// established, interactively or by resuming a saved login. It must not block.
+func (m *Manager) SetLoggedInHook(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onLoggedIn = fn
+}
+
+func (m *Manager) loggedIn() {
+	m.mu.Lock()
+	fn := m.onLoggedIn
+	m.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // SubmitGuardCode delivers a Steam Guard code to an in-progress credential
@@ -268,11 +310,11 @@ func (m *Manager) EnsureSession(ctx context.Context, username string) (*client.S
 		}
 		if username == "" {
 			m.mu.Unlock()
-			return nil, errors.New("no Steam username configured")
+			return nil, &loginRequiredError{msg: "no Steam username configured"}
 		}
 		if _, ok := m.store.Token(username); !ok {
 			m.mu.Unlock()
-			return nil, errors.New("not logged in to Steam — log in from Settings")
+			return nil, &loginRequiredError{msg: "not logged in to Steam — log in from Settings"}
 		}
 		store := m.store
 		m.loggingIn = true
@@ -294,12 +336,17 @@ func (m *Manager) EnsureSession(ctx context.Context, username string) (*client.S
 		m.finishLoginLocked()
 		if err != nil {
 			m.mu.Unlock()
-			return nil, fmt.Errorf("steam session expired — log in again: %w", err)
+			// A resume cut short by the caller giving up says nothing about the login.
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("steam session not resumed: %w", err)
+			}
+			return nil, &loginRequiredError{msg: "steam session expired — log in again", cause: err}
 		}
 		m.sess = sess
 		m.state = State{Phase: PhaseLoggedIn, Username: username}
 		m.mu.Unlock()
 		m.broadcast()
+		m.loggedIn()
 		return sess, nil
 	}
 }

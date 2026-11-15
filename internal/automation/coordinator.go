@@ -1,16 +1,14 @@
 package automation
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"arma3modmanager/internal/database"
-	"arma3modmanager/internal/discordhook"
+	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/server"
 )
 
@@ -80,7 +78,8 @@ type Coordinator struct {
 	ops    serverOps
 	now    func() time.Time
 	spawn  func(func())
-	notify func(title, serverName, detail string)
+	// notify reports a problem with a server. It must not block.
+	notify func(kind string, serverID int, title, detail string)
 
 	events  chan event
 	started atomic.Bool
@@ -99,12 +98,11 @@ type Coordinator struct {
 var Default = newCoordinator(server.Default, time.Now)
 
 func newCoordinator(ops serverOps, now func() time.Time) *Coordinator {
-	notifier := newDiscordNotifier(sendDiscord)
 	return &Coordinator{
 		ops:      ops,
 		now:      now,
 		spawn:    func(fn func()) { go fn() },
-		notify:   notifier.enqueue,
+		notify:   raiseProblem,
 		events:   make(chan event, 256),
 		retries:  make(map[int]time.Time),
 		inflight: make(map[int]bool),
@@ -367,9 +365,9 @@ func (c *Coordinator) onExit(ev server.ExitEvent) {
 	case a.UserStopped:
 		// Someone asked for a stop just as it died, so there's nothing to report.
 	case paused:
-		c.notify(title, serverName(ev.ServerID), "Ideal will not restart it: automation is paused.")
+		c.notify(problems.KindCrash, ev.ServerID, title, "Ideal will not restart it: automation is paused.")
 	case !a.RestartOnCrash:
-		c.notify(title, serverName(ev.ServerID), "Ideal will not restart it: restarting after an exit is off for this server.")
+		c.notify(problems.KindCrash, ev.ServerID, title, "Ideal will not restart it: restarting after an exit is off for this server.")
 	default:
 		c.recordFailure(a, ev.At, ev.StartedAt, title)
 	}
@@ -379,7 +377,6 @@ func (c *Coordinator) onExit(ev server.ExitEvent) {
 // announces the give-up. title, if set, announces the failure itself.
 func (c *Coordinator) recordFailure(a *database.ServerAutomation, now, instStart time.Time, title string) {
 	history, delay, giveUp := OnFailure(unixTimes(a.CrashHistory), now, instStart)
-	name := serverName(a.ServerID)
 	if giveUp {
 		delete(c.retries, a.ServerID)
 		if err := database.SetCrashState(a.ServerID, toUnix(history), database.OwedNone, now.Unix()); err != nil {
@@ -387,7 +384,7 @@ func (c *Coordinator) recordFailure(a *database.ServerAutomation, now, instStart
 		}
 		detail := fmt.Sprintf("%d failures within %s. It stays off until someone starts it.", len(history), failureWindow)
 		addEvent(a.ServerID, database.EventGaveUp, detail)
-		c.notify("Gave up restarting server", name, detail)
+		c.notify(problems.KindGaveUp, a.ServerID, "Gave up restarting server", detail)
 		return
 	}
 	// Persisted so that a person's Stop during the wait has an owed start to clear.
@@ -398,7 +395,7 @@ func (c *Coordinator) recordFailure(a *database.ServerAutomation, now, instStart
 	detail := fmt.Sprintf("Trying again in %s (failure %d of %d).", delay, len(history), maxFailures)
 	addEvent(a.ServerID, database.EventRetryScheduled, detail)
 	if title != "" {
-		c.notify(title, name, detail)
+		c.notify(problems.KindCrash, a.ServerID, title, detail)
 	}
 }
 
@@ -449,12 +446,11 @@ func (c *Coordinator) onResult(r actionResult) {
 
 	// A real failure.
 	addEvent(r.serverID, database.EventStartFailed, r.err.Error())
-	name := serverName(r.serverID)
 	switch r.source {
 	case sourceBoot:
-		c.notify("Server failed to start on launch", name, r.err.Error())
+		c.notify(problems.KindStartFailed, r.serverID, "Server failed to start on launch", r.err.Error())
 	case sourcePlanned:
-		c.notify("Server failed to come back from a planned restart", name, r.err.Error())
+		c.notify(problems.KindStartFailed, r.serverID, "Server failed to come back from a planned restart", r.err.Error())
 	}
 	if a.RestartOnCrash && !a.UserStopped && !paused {
 		c.recordFailure(a, c.now(), time.Time{}, "")
@@ -536,45 +532,16 @@ func (c *Coordinator) decorate(snap *server.StatusSnapshot) {
 	snap.NextRestartAt = st.nextRestartAt
 }
 
-// discordNotifier sends notifications from one background worker, so a slow webhook
-// can't hold up a restart. When the queue is full, it drops and logs.
-type discordNotifier struct {
-	queue chan notification
-	once  sync.Once
-	send  func(notification) error
-}
-
-type notification struct {
-	title, server, detail string
-}
-
-func newDiscordNotifier(send func(notification) error) *discordNotifier {
-	return &discordNotifier{queue: make(chan notification, 32), send: send}
-}
-
-func (n *discordNotifier) enqueue(title, serverName, detail string) {
-	n.once.Do(func() { go n.run() })
-	select {
-	case n.queue <- notification{title: title, server: serverName, detail: detail}:
-	default:
-		log.Printf("[AUTOMATION] notification queue full, dropping: %s (%s)", title, serverName)
-	}
-}
-
-func (n *discordNotifier) run() {
-	for item := range n.queue {
-		if err := n.send(item); err != nil {
-			log.Printf("[AUTOMATION] notification failed: %v", err)
-		}
-	}
-}
-
-func sendDiscord(item notification) error {
-	cfg, err := database.GetConfig()
-	if err != nil || cfg == nil {
-		return nil // no settings saved yet, so no webhook
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return discordhook.NotifyServerEvent(ctx, cfg.DiscordWebhookURL, item.title, item.server, item.detail)
+// raiseProblem puts a server problem in the inbox, which also tells Discord. The
+// webhook call happens on the notifier's own worker, so a slow one can't hold up
+// a restart.
+func raiseProblem(kind string, serverID int, title, detail string) {
+	problems.Raise(problems.Report{
+		Kind:        kind,
+		SubjectType: problems.SubjectServer,
+		SubjectID:   serverID,
+		SubjectName: serverName(serverID),
+		Title:       title,
+		Detail:      detail,
+	})
 }
