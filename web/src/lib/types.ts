@@ -93,6 +93,59 @@ export interface StartupCommand {
 
 export type DownloadScope = "all" | "outdated" | "missing";
 
+/** What adding one Workshop item did. */
+export type BulkAddStatus = "added" | "existing" | "not_found" | "wrong_game";
+
+export interface BulkAddResult {
+  workshopId: string;
+  name?: string;
+  modId?: number;
+  status: BulkAddStatus;
+  /** Newly put into the chosen modset. */
+  linked?: boolean;
+}
+
+export interface BulkAddResponse {
+  results: BulkAddResult[];
+  /** Pasted entries that are neither an id nor a Workshop link (the first few). */
+  rejected: string[];
+  rejectedCount: number;
+  added: number;
+  existing: number;
+  linked: number;
+  failed: number;
+  enqueued: number;
+}
+
+export interface PresetMod {
+  id?: number;
+  workshopId: string;
+  name: string;
+  /** In the catalogue already. */
+  known: boolean;
+  downloaded: boolean;
+}
+
+/** What importing a launcher preset does, or did, to a modset. */
+export interface PresetImport {
+  /** The preset's own name (or its file name). */
+  name: string;
+  /** The modset that is changed; 0 before a new one is created. */
+  modsetId: number;
+  modsetName: string;
+  add: PresetMod[];
+  remove: PresetMod[];
+  unchanged: number;
+  /** Workshop mods the preset lists. */
+  total: number;
+  /** Local mods in the preset, which cannot be imported. */
+  skippedLocal: number;
+  /** The preset's mods that are not downloaded yet. */
+  toDownload: number;
+  applied: boolean;
+  enqueued: number;
+}
+
 export interface SessionUser {
   id: number;
   steamId: string;

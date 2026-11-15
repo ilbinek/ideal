@@ -6,6 +6,7 @@ import type {
   AutomationSettings,
   CdlcCatalog,
   CPUTopology,
+  BulkAddResponse,
   Downloader,
   DownloadScope,
   GameServer,
@@ -17,6 +18,7 @@ import type {
   Mod,
   ModDetail,
   Modset,
+  PresetImport,
   MonitorSettings,
   ProblemsView,
   ProfileFileEntry,
@@ -212,11 +214,21 @@ export const api = {
 
   // Modsets
   getModsets: () => request<Modset[]>("/api/modsets"),
-  uploadModset: (file: File) => {
+  /** What importing this preset would change; nothing is changed. Without a modset, a new one (or the one of the same name). */
+  previewPreset: (file: File, modsetId?: number) => {
     const form = new FormData();
     form.append("modset", file);
-    return request<{ modsetId: number; name: string; count: number }>(
-      "/api/modsets/upload",
+    return request<PresetImport>(
+      `/api/modsets/${modsetId ? `${modsetId}/` : ""}import?dryRun=1`,
+      { method: "POST", body: form, headers: {} },
+    );
+  },
+  /** Imports a preset as a new modset, or makes the given modset match it. */
+  importPreset: (file: File, modsetId: number | undefined, download: boolean) => {
+    const form = new FormData();
+    form.append("modset", file);
+    return request<PresetImport>(
+      `/api/modsets/${modsetId ? `${modsetId}/` : ""}import${download ? "?download=1" : ""}`,
       { method: "POST", body: form, headers: {} },
     );
   },
@@ -241,10 +253,11 @@ export const api = {
   getMods: (modset?: number) =>
     request<Mod[]>(`/api/mods${modset ? `?modset=${modset}` : ""}`),
   getMod: (id: number) => request<ModDetail>(`/api/mods/${id}`),
-  addMod: (workshopId: string, modsetId: number | null) =>
-    request<{ workshopId: string; name: string }>("/api/mods", {
+  /** Adds every Workshop id or link found in the text. */
+  bulkAddMods: (text: string, modsetId: number | null, download: boolean) =>
+    request<BulkAddResponse>("/api/mods/bulk", {
       method: "POST",
-      body: JSON.stringify({ workshopId, modsetId }),
+      body: JSON.stringify({ text, modsetId, download }),
     }),
   deleteMod: (id: number) =>
     request<{ ok: boolean }>(`/api/mods/${id}`, { method: "DELETE" }),

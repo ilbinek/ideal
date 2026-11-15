@@ -9,7 +9,6 @@ import {
   ExternalLink,
   FolderSync,
   Loader2,
-  Plus,
   RefreshCw,
   RotateCw,
   Search,
@@ -24,7 +23,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import {
@@ -46,6 +44,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { useDownloads } from "@/hooks/useDownloads";
+import { AddWorkshopModsDialog } from "@/components/AddWorkshopModsDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryError } from "@/components/QueryError";
 import { SignatureBadge } from "@/components/SignatureBadge";
@@ -350,88 +349,6 @@ function RowActions({
         </DialogContent>
       </Dialog>
     </div>
-  );
-}
-
-function AddModDialog({ modset }: { modset?: number }) {
-  const toast = useToast();
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [workshopId, setWorkshopId] = useState("");
-  const { data: modsets } = useQuery({ queryKey: ["modsets"], queryFn: () => api.getModsets() });
-  const [targetModset, setTargetModset] = useState<string>(modset ? String(modset) : "");
-
-  const add = useMutation({
-    mutationFn: () =>
-      api.addMod(workshopId.trim(), targetModset ? Number(targetModset) : null),
-    onSuccess: (res) => {
-      toast.success("Mod added", res.name);
-      queryClient.invalidateQueries({ queryKey: ["mods"] });
-      setWorkshopId("");
-      setOpen(false);
-    },
-    onError: (e) =>
-      toast.error("Failed to add mod", e instanceof ApiError ? e.message : undefined),
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <Button variant="outline" onClick={() => setOpen(true)}>
-        <Plus className="size-4" /> Add mod
-      </Button>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Add mod by Workshop ID</DialogTitle>
-          <DialogDescription>
-            The mod name is fetched from the Steam Workshop automatically.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            add.mutate();
-          }}
-          className="flex flex-col gap-4"
-        >
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="workshopId">Workshop ID</Label>
-            <Input
-              id="workshopId"
-              value={workshopId}
-              onChange={(e) => setWorkshopId(e.target.value)}
-              placeholder="e.g. 450814997"
-              autoFocus
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="targetModset">Add to modset (optional)</Label>
-            <Select
-              id="targetModset"
-              value={targetModset}
-              onChange={(e) => setTargetModset(e.target.value)}
-            >
-              <option value="">None (standalone mod)</option>
-              {modsets?.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline">
-                Cancel
-              </Button>
-            </DialogClose>
-            <Button type="submit" disabled={add.isPending || !workshopId.trim()}>
-              {add.isPending && <Loader2 className="size-4 animate-spin" />}
-              Add mod
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -768,7 +685,7 @@ export function Mods() {
             Generate A3Sync
           </Button>
           <div className="ml-auto">
-            <AddModDialog modset={modset} />
+            <AddWorkshopModsDialog modset={modset} />
           </div>
         </CardContent>
       </Card>
@@ -1010,7 +927,7 @@ export function Mods() {
             )
           ) : (
             <p className="p-10 text-center text-sm text-muted-foreground">
-              No mods found. Import a modset or add a mod by Workshop ID.
+              No mods found. Import a modset, or add mods by Workshop ID or link.
             </p>
           )}
         </CardContent>

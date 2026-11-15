@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Pencil, Terminal, Trash2, Upload } from "lucide-react";
+import { FileUp, Loader2, Pencil, Terminal, Trash2, Upload } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/PageHeader";
+import { PresetImportDialog, type PresetChoice } from "@/components/PresetImportDialog";
 import { QueryError } from "@/components/QueryError";
 import type { Modset } from "@/lib/types";
 
@@ -52,9 +53,11 @@ function Checkbox({
 
 export function Modsets() {
   const toast = useToast();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
+  // The modset the next chosen file is for; none means "a new one".
+  const importTarget = useRef<Modset | undefined>(undefined);
+  const [presetChoice, setPresetChoice] = useState<PresetChoice | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Modset | null>(null);
   const [pendingRename, setPendingRename] = useState<Modset | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -95,16 +98,10 @@ export function Modsets() {
     if (!pendingDelete) setSelectedModIds(new Set());
   }, [pendingDelete]);
 
-  const upload = useMutation({
-    mutationFn: (file: File) => api.uploadModset(file),
-    onSuccess: (res) => {
-      toast.success("Modset imported", `${res.name} — ${res.count} mods`);
-      queryClient.invalidateQueries({ queryKey: ["modsets"] });
-      navigate(`/mods?modset=${res.modsetId}`);
-    },
-    onError: (e) =>
-      toast.error("Import failed", e instanceof ApiError ? e.message : undefined),
-  });
+  const chooseFile = (target?: Modset) => {
+    importTarget.current = target;
+    fileInput.current?.click();
+  };
 
   const remove = useMutation({
     mutationFn: ({ id, deleteModIds }: { id: number; deleteModIds: number[] }) =>
@@ -159,7 +156,7 @@ export function Modsets() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Modsets"
-        description="Import Arma 3 launcher preset HTML exports."
+        description="Import Arma 3 launcher preset HTML exports, and re-import them when the preset changed."
         actions={
           <>
             <input
@@ -169,16 +166,12 @@ export function Modsets() {
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) upload.mutate(file);
+                if (file) setPresetChoice({ file, modset: importTarget.current });
                 e.target.value = "";
               }}
             />
-            <Button onClick={() => fileInput.current?.click()} disabled={upload.isPending}>
-              {upload.isPending ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Upload className="size-4" />
-              )}
+            <Button onClick={() => chooseFile()}>
+              <Upload className="size-4" />
               Import preset
             </Button>
           </>
@@ -229,6 +222,14 @@ export function Modsets() {
                           </Link>
                         </Button>
                         <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => chooseFile(m)}
+                          title="Choose a newer export of this preset and see what changed"
+                        >
+                          <FileUp className="size-4" /> Re-import
+                        </Button>
+                        <Button
                           variant="ghost"
                           size="icon"
                           onClick={() => {
@@ -260,6 +261,8 @@ export function Modsets() {
           )}
         </CardContent>
       </Card>
+
+      <PresetImportDialog choice={presetChoice} onClose={() => setPresetChoice(null)} />
 
       <Dialog
         open={!!pendingDelete}
