@@ -287,6 +287,21 @@ export const api = {
       body: JSON.stringify({ ids }),
     }),
   downloadStatus: () => request<QueueSnapshot>("/api/downloads/status"),
+  /** Takes a mod out of the queue; a running download is stopped. */
+  cancelDownload: (modId: number) =>
+    request<{ ok: boolean }>(`/api/downloads/${modId}/cancel`, { method: "POST" }),
+  /** Queues a failed mod again, or ends the wait of one due another try. */
+  retryDownload: (modId: number) =>
+    request<{ ok: boolean }>(`/api/downloads/${modId}/retry`, { method: "POST" }),
+  /** Removes a failed mod from the queue's list. */
+  dismissDownload: (modId: number) =>
+    request<{ ok: boolean }>(`/api/downloads/${modId}/dismiss`, { method: "POST" }),
+  cancelAllDownloads: () =>
+    request<{ cancelled: number }>("/api/downloads/cancel-all", { method: "POST" }),
+  retryFailedDownloads: () =>
+    request<{ retried: number }>("/api/downloads/retry-failed", { method: "POST" }),
+  dismissFailedDownloads: () =>
+    request<{ dismissed: number }>("/api/downloads/dismiss-failed", { method: "POST" }),
 
   // A3Sync + startup
   generateA3Sync: () =>

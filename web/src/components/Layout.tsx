@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
@@ -30,16 +30,29 @@ import { permissionsOf, useSession } from "@/hooks/useSession";
 
 function QueueIndicator() {
   const { snapshot } = useDownloads();
-  // Only show while work is in flight — finished batches linger in the
-  // snapshot for the Mods page, but shouldn't stick in the chrome forever.
-  if (!snapshot.processing) return null;
+  // Shown while work is in flight, and while failed downloads wait for a
+  // decision. A batch that simply finished does not stay in the chrome.
+  if (!snapshot.processing && snapshot.failed === 0) return null;
+  const label = snapshot.paused
+    ? "Downloads paused"
+    : snapshot.processing
+      ? `Downloading ${snapshot.done}/${snapshot.total}`
+      : `${snapshot.failed} download${snapshot.failed === 1 ? "" : "s"} failed`;
   return (
-    <div className="flex items-center gap-2 rounded-md border border-border bg-secondary px-3 py-1.5 text-xs text-muted-foreground">
-      <Download className="size-3.5 animate-pulse text-foreground" />
-      <span>
-        Downloading {snapshot.done}/{snapshot.total}
-      </span>
-    </div>
+    <Link
+      to="/mods"
+      title="Open the download queue"
+      className="flex items-center gap-2 rounded-md border border-border bg-secondary px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+    >
+      <Download
+        className={
+          snapshot.processing && !snapshot.paused
+            ? "size-3.5 animate-pulse text-foreground"
+            : "size-3.5 text-warning"
+        }
+      />
+      <span>{label}</span>
+    </Link>
   );
 }
 

@@ -65,7 +65,11 @@ export interface SteamLoginState {
   error?: string;
 }
 
-export type DownloadStatus = "queued" | "downloading" | "done" | "error";
+/**
+ * "retrying": a try failed and the next one is scheduled. "error": failed for
+ * good; it stays in the list until it is retried or dismissed.
+ */
+export type DownloadStatus = "queued" | "downloading" | "retrying" | "done" | "error";
 
 export interface QueueItem {
   id: number;
@@ -75,13 +79,23 @@ export interface QueueItem {
   percentage: number;
   message: string;
   fileName: string;
+  /** Tries that failed so far. */
+  attempts: number;
+  /** When a retrying item is tried again (ISO time). */
+  nextAttemptAt?: string;
 }
 
 export interface QueueSnapshot {
+  /** Anything queued, downloading or due a retry. */
   processing: boolean;
   active: number;
   total: number;
+  /** Items that have ended, well or badly. */
   done: number;
+  /** Items that failed for good. */
+  failed: number;
+  /** Why nothing is being started; empty while the queue runs. */
+  paused: string;
   items: QueueItem[];
 }
 

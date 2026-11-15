@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { useDownloads } from "@/hooks/useDownloads";
+import { isPending } from "@/components/DownloadQueue";
 
 function statusVariant(
   status: ServerStatus,
@@ -115,8 +116,7 @@ export function ModDetail() {
   }
 
   const data = mod.data;
-  const busy =
-    download.isPending || item?.status === "queued" || item?.status === "downloading";
+  const busy = download.isPending || isPending(item);
 
   let dlLabel = data.downloaded ? "Redownload" : "Download";
   let DlIcon = data.downloaded ? RotateCw : Download;
@@ -126,6 +126,7 @@ export function ModDetail() {
   }
   if (item?.status === "queued") dlLabel = "Queued";
   if (item?.status === "downloading") dlLabel = "Downloading";
+  if (item?.status === "retrying") dlLabel = "Retrying";
 
   const serverNames = data.servers.map((s) => s.name);
 

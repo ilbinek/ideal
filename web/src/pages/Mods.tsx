@@ -45,6 +45,7 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { useDownloads } from "@/hooks/useDownloads";
 import { AddWorkshopModsDialog } from "@/components/AddWorkshopModsDialog";
+import { DownloadQueue, isPending } from "@/components/DownloadQueue";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryError } from "@/components/QueryError";
 import { SignatureBadge } from "@/components/SignatureBadge";
@@ -232,8 +233,13 @@ function RowActions({
       toast.error("Remove failed", e instanceof ApiError ? e.message : undefined),
   });
 
-  const busy =
-    download.isPending || item?.status === "queued" || item?.status === "downloading";
+  const cancel = useMutation({
+    mutationFn: () => api.cancelDownload(mod.id),
+    onError: (e) =>
+      toast.error("Could not cancel", e instanceof ApiError ? e.message : undefined),
+  });
+
+  const busy = download.isPending || isPending(item);
   const actionPending = removePermanent.isPending || unlink.isPending;
   const servers = usage.data?.servers ?? [];
 
@@ -248,6 +254,7 @@ function RowActions({
   }
   if (item?.status === "queued") label = "Queued";
   if (item?.status === "downloading") label = "Downloading";
+  if (item?.status === "retrying") label = "Retrying";
 
   return (
     <div className="flex flex-col items-end gap-2">
@@ -261,6 +268,18 @@ function RowActions({
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Icon className="size-4" />}
           {label}
         </Button>
+        {isPending(item) && (
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={cancel.isPending}
+            onClick={() => cancel.mutate()}
+            title={item?.status === "downloading" ? "Stop this download" : "Take out of the queue"}
+            aria-label={`Cancel the download of ${mod.name}`}
+          >
+            <X className="size-4" />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -391,7 +410,6 @@ export function Mods() {
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [bulkUnlinkOpen, setBulkUnlinkOpen] = useState(false);
 
-  const { snapshot } = useDownloads();
   const { data: modsets } = useQuery({ queryKey: ["modsets"], queryFn: () => api.getModsets() });
   const modsQuery = useQuery({
     queryKey: ["mods", modset ?? null],
@@ -693,24 +711,7 @@ export function Mods() {
         </CardContent>
       </Card>
 
-      {snapshot.total > 0 && (
-        <Card>
-          <CardContent className="flex flex-col gap-2 p-4 sm:p-5">
-            <div className="flex items-center justify-between text-sm">
-              <span className="font-medium">
-                {snapshot.processing ? "Downloading queue" : "Queue finished"}
-              </span>
-              <span className="text-muted-foreground">
-                {snapshot.done}/{snapshot.total}
-              </span>
-            </div>
-            <Progress
-              value={snapshot.total ? (snapshot.done / snapshot.total) * 100 : 0}
-              variant={snapshot.processing ? "default" : "success"}
-            />
-          </CardContent>
-        </Card>
-      )}
+      <DownloadQueue />
 
       <Card>
         <CardContent className="flex flex-col gap-3 p-4 sm:p-5">
