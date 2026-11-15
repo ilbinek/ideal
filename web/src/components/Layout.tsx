@@ -17,6 +17,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CookieNotice } from "@/components/CookieNotice";
+import { UpdateBanner } from "@/components/UpdateBanner";
 import { DownloadsProvider, useDownloads } from "@/hooks/useDownloads";
 import { ServersProvider } from "@/hooks/useServers";
 import { permissionsOf, useSession } from "@/hooks/useSession";
@@ -133,6 +134,14 @@ function Shell() {
           </NavLink>
         ))}
       </nav>
+      {session?.version && (
+        <div
+          className="border-t border-border px-4 py-3 font-mono text-[11px] text-muted-foreground"
+          title="Running Ideal version"
+        >
+          {session.version}
+        </div>
+      )}
     </aside>
   );
 
@@ -197,6 +206,8 @@ function Shell() {
             </Button>
           </div>
         </header>
+
+        <UpdateBanner enabled={perms.isFullAdmin} />
 
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
           <Outlet />

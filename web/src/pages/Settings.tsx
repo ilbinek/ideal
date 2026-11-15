@@ -19,6 +19,7 @@ import { SteamLogin } from "@/components/SteamLogin";
 import { PageHeader } from "@/components/PageHeader";
 import { AutomationSettingsCard } from "@/components/AutomationSettingsCard";
 import { SiteAddressCard } from "@/components/SiteAddressCard";
+import { AppUpdateCard } from "@/components/AppUpdateCard";
 
 export function SettingsPage() {
   return (
@@ -27,6 +28,7 @@ export function SettingsPage() {
       {/* Outside the form: it saves on its own, so Enter here can't submit the rest. */}
       <SiteAddressCard />
       <AutomationSettingsCard />
+      <AppUpdateCard />
     </div>
   );
 }

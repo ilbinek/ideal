@@ -116,6 +116,23 @@ export interface Session {
   subjectType?: "password_admin" | "user";
   user?: SessionUser;
   permissions?: SessionPermissions;
+  /** The running Ideal version, e.g. "v1.0.7" or "dev". Only sent when signed in. */
+  version?: string;
+}
+
+/** Ideal's own version and the latest release found on GitHub. */
+export interface AppUpdateStatus {
+  currentVersion: string;
+  /** False for builds not made from a release tag; those never check. */
+  isRelease: boolean;
+  checkEnabled: boolean;
+  /** Empty until a check has found a release. */
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  checkedAt: string | null;
+  /** Why the last check failed; empty when it worked. */
+  error: string;
 }
 
 /** The addresses this installation is reached under; Steam sign-in works only at these. */

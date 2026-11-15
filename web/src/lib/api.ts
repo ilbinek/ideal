@@ -1,4 +1,5 @@
 import type {
+  AppUpdateStatus,
   AppUser,
   ArmaBranch,
   AutomationSettings,
@@ -323,6 +324,13 @@ export const api = {
   getSiteSettings: () => request<SiteSettings>("/api/settings/site"),
   saveSiteSettings: (settings: SiteSettings) =>
     request<SiteSettings>("/api/settings/site", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    }),
+  getAppUpdate: () => request<AppUpdateStatus>("/api/app-update"),
+  checkAppUpdateNow: () => request<AppUpdateStatus>("/api/app-update/check", { method: "POST" }),
+  saveAppUpdateSettings: (settings: { checkEnabled: boolean }) =>
+    request<AppUpdateStatus>("/api/settings/app-update", {
       method: "PUT",
       body: JSON.stringify(settings),
     }),
