@@ -123,14 +123,25 @@ The mode applies on the **next** server start (running processes/containers are 
 ## Installation (release)
 
 1. Download the release for your platform and extract it
-2. Edit `config.json` and change `password` from `changeme` (Ideal **refuses to start** until you do)
-3. Run the binary:
+2. Run the binary:
    ```bash
    # Linux
    ./ideal
    ```
-4. Open `http://localhost:8080` (or the port in `config.json`)
-5. Log in with the password you set, or sign in through Steam (Steam users must be added first on the Users page)
+3. Open `http://localhost:8080`. A new install shows its **setup page**: choose the admin password there (at least 8 characters) and you are signed in.
+4. From then on, log in with that password, or sign in through Steam (Steam users must be added first on the Users page)
+
+**Do step 3 right away, before the port can be reached by anyone else.** Until a password has been set, whoever opens the site first sets it and becomes the admin. On a server reachable from the internet, start Ideal with `IDEAL_LISTEN=127.0.0.1:8080`, do the setup through an SSH tunnel or on the machine itself, and only then open the port.
+
+To use another port, edit `port` in the `config.json` that Ideal creates on its first start, and restart it.
+
+### Upgrading
+
+Stop Ideal, replace the binary with the new release's, start it again. Your data folder stays as it is.
+
+- **From 1.0.7 or earlier:** the admin password used to sit in `config.json` in clear text. On its first start the new version moves it into the database as a hash and replaces it in the file with a marker. Your password keeps working, and it can now be changed under **Settings → Admin password**; editing `config.json` no longer changes it.
+- Releases no longer contain a `config.json`, so extracting one over an install cannot overwrite yours.
+- Going **back** to 1.0.7 or earlier after that: password sign-in will not work in the old version, because the file no longer holds the password. Put a password back into `config.json` by hand first.
 
 ---
 
@@ -140,15 +151,30 @@ The mode applies on the **next** server start (running processes/containers are 
 
 ```json
 {
-  "password": "changeme",
   "port": "8080"
 }
 ```
 
 | Field | Purpose |
 |---|---|
-| `password` | Bootstrap admin password (password login). Always has full access. |
 | `port` | HTTP listen port (unless overridden by `IDEAL_LISTEN`). |
+
+The file lives in the data folder and is created on the first start, readable by its owner only. An install made before it was looked up there, with the file in the directory Ideal is started from, keeps working. It does not hold the admin password: see the next section.
+
+### Admin password
+
+The admin password signs in with full access, without a Steam account.
+
+- It is **set on the setup page** of a new install and **changed under Settings → Admin password**, which asks for the current one. Changing it signs out every other browser that was signed in with the old one.
+- It is stored as a salted PBKDF2-SHA256 hash (600,000 rounds), so it cannot be read back, not from the database either.
+- **Wrong passwords are slowed down.** After five wrong passwords from one address, each further attempt from it has to wait, 30 seconds at first and doubling up to 15 minutes. More than 100 wrong passwords a minute from all addresses together pause password sign-in for everyone for a minute. Failed attempts are logged with the address they came from. Behind a reverse proxy, the address is the last entry of `X-Forwarded-For`, so make sure your proxy sets it.
+- **Forgotten?** On the machine Ideal runs on, with the same `IDEAL_DATA_DIR` as the running instance if you set one:
+  ```bash
+  ./ideal reset-password
+  ```
+  This removes the password and signs out everyone who used it. The site then shows the setup page again, to whoever opens it first, so set the new password straight away.
+
+Requests that change something are refused when the browser reports that another site made them, which keeps a page on a sibling sub-domain or on another port of the same machine from acting with your session. Scripts and tools that are not browsers are unaffected.
 
 ### Site address and Steam sign-in
 
@@ -163,7 +189,7 @@ Steam credentials, downloader choice, and related options live in the SQLite dat
 
 ### Users and permissions
 
-- **Password admin** — logs in with `config.json` `password`; always full admin.
+- **Password admin** — logs in with the [admin password](#admin-password); always full admin.
 - **Steam users** — must be added manually on the **Users** page (SteamID64 or steamcommunity.com profile/vanity URL) before they can sign in. Grant roles there as needed.
 - **Roles:** full admin; manage mods; manage branches; per-server admin (assigned servers only).
 - **What a per-server admin cannot do**, because it reaches outside their server's folder:
@@ -196,6 +222,8 @@ A release build knows its own version (shown at the bottom of the sidebar) and a
 |---|---|
 | `IDEAL_LISTEN` | Override HTTP bind address (e.g. `127.0.0.1:8080`). Default is all interfaces on the configured port (`:8080`). A loopback address also keeps server port checks on loopback, which avoids firewall prompts during local testing, but those checks can then miss a port held on another interface. |
 | `IDEAL_DATA_DIR` | Override the data root (config, DB, mods, servers, branches). |
+
+The binary also takes a few commands instead of running: `ideal reset-password` (see [Admin password](#admin-password)), `ideal version`, and `ideal help`.
 
 ---
 
@@ -316,7 +344,7 @@ Point your A3Sync repository at that directory.
 ```
 .
 ├── ideal / ideal.exe     # Main executable (release) or under dist/ when built with Task
-├── config.json           # Admin password and port
+├── config.json           # The port; created on first start
 ├── arma3mods.db          # SQLite database
 ├── .gosteam/             # Built-in downloader token/cache
 ├── logs/                 # Ideal's own log: ideal.log plus up to five older ones
@@ -376,7 +404,6 @@ Open `http://localhost:5173` (Vite). The API listens on `127.0.0.1:8080`.
 ### Production-like local run
 
 ```bash
-# Edit config.json password first
 task run
 ```
 
@@ -396,8 +423,14 @@ The version is stamped into the binary at build time (`-X arma3modmanager/intern
 
 ## Troubleshooting
 
-**"Default password is still in use"**  
-Change `password` in `config.json` away from `changeme`.
+**The site shows "Welcome to IDEAL" and asks for a password**  
+No admin password has been set yet: this is a new install, or `ideal reset-password` was run. Set one. If you did not expect this on a running install, someone with access to the machine reset it.
+
+**"Too many wrong passwords"**  
+Sign-in from your address, or for everyone, is paused after repeated wrong passwords; the message says for how long. Restarting Ideal clears the counters. See [Admin password](#admin-password).
+
+**"This request was made by another site and was refused"**  
+Your browser said the request did not come from Ideal's own page. If you reach Ideal through a reverse proxy over plain HTTP, forward `Host` or `X-Forwarded-Host`, or list the address under **Settings → Site address**.
 
 **Downloader / Steam login issues**  
 - Built-in: complete Steam login in Settings (Guard/QR supported)  
