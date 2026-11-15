@@ -18,6 +18,7 @@ The frontend was built quickly for functionality over polish. Contributions that
 - **Servers** — create instances, assign mods, edit config/profiles, upload missions, start/stop/restart, live logs
 - **Automation** — start servers when Ideal launches, restart them after unexpected exits, and restart them on a schedule with player warnings
 - **Problems** — one inbox for what went wrong (failed downloads and installs, servers that would not start or exited, an expired Steam login, low disk space), also sent to Discord
+- **Server add-on** — an add-on of Ideal's own, loaded on the server only: who is connected, the mission and the server's frame rate, a warning when the game loop freezes, and from the web UI messages to the players, kick, ban, lock and mission changes
 - **Docker isolation (Linux)** — optional global setting to run each server in a local Docker container with host networking and Docker-enforced CPU/RAM limits
 - **Mods** — download from Steam Workshop (built-in gosteam, DepotDownloader, or SteamCMD), update checks, download queue
 - **Modsets** — import Arma 3 Launcher HTML presets, and re-import them with a preview of what changed
@@ -253,7 +254,7 @@ Default ports per server: game `2302`, Steam query `2303` (Steam defaults to gam
 
 **Restart needed.** A running server keeps the mod and game files it was started with, so an update does not reach it until it restarts. Ideal marks such a server **restart needed**, on the server list and on its page, and says what changed since it started: the game files, mods updated, mods added to or removed from its list. From the notice you can **Restart now**, or **Restart later**:
 
-- **In a while, with a warning** (5 to 60 minutes): the players are told in chat at once, and again at the warning times set on the Automation tab, then the server restarts. This works with automation paused, because you asked for it. The warnings need RCON; without it the server restarts unannounced.
+- **In a while, with a warning** (5 to 60 minutes): the players are told in chat at once, and again at the warning times set on the Automation tab, then the server restarts. This works with automation paused, because you asked for it. The warnings go through [the server add-on](#the-server-add-on), or over RCON where the add-on cannot be used; a server with neither restarts unannounced.
 - **When the server is empty**: the server restarts once nobody has been connected for a minute. Ideal has to know the player count for this, which it only does through [the server add-on](#the-server-add-on).
 
 The notice shows a planned restart with a **Call off** button; players who were warned are told that it is off. Stopping, starting or restarting the server by hand replaces a planned restart. A planned restart whose time passed while Ideal was not running is dropped, not caught up. The **Later** button next to Restart offers the same at any time, not only when a restart is needed. Changes to `server.cfg`, launch parameters and Creator DLC updates are not tracked by the notice.
@@ -284,9 +285,12 @@ Ideal only restarts a server whose process has exited. A frozen server, one whos
 
 **Graceful shutdown.** Stop, Restart and planned restarts try each of these in turn, moving on if the server is still up:
 
-1. **BattlEye RCON** `#shutdown`, waiting up to 45s. This needs BattlEye on and RCON set up: the Automation tab reads the password and port from the server's BattlEye config, and **Generate RCON settings** adds any that are missing without changing existing values. Generated settings take effect the next time the server starts. RCON is also what lets players be warned before a planned restart, using the offsets you set; without it they get no warning.
-2. **Asking the OS to close it**, waiting up to 30s: closing its window on Windows, or a signal on Linux and Docker.
-3. **A hard kill**.
+1. **The server add-on** has the game run `#shutdown`, waiting up to 45s. This works while a mission is running and the add-on is connected. If the game took the request and is still up after that, the next step is the OS, not RCON, which would only ask the same thing again.
+2. **BattlEye RCON** `#shutdown`, waiting up to 45s, when the add-on could not be asked. This needs BattlEye on and RCON set up: the Automation tab reads the password and port from the server's BattlEye config, and **Generate RCON settings** adds any that are missing without changing existing values. Generated settings take effect the next time the server starts.
+3. **Asking the OS to close it**, waiting up to 30s: closing its window on Windows, or a signal on Linux and Docker.
+4. **A hard kill**.
+
+**Warnings before a restart** take the same route: the add-on first, RCON otherwise, at the offsets you set. History notes which of the two carried each warning. A server that has neither, or has no mission running and no RCON, restarts without one.
 
 ### The server add-on
 
@@ -295,6 +299,15 @@ Ideal loads a small add-on of its own into the servers it starts. It is a server
 - **who is connected**: the player count on the server list and the server's page, and on the Overview tab the names and Steam IDs. Headless clients are counted apart;
 - **the mission**, how long it has been running, the server's frame rate and its number of units;
 - **whether the game loop is alive.** A server in a mission sends a sign of life every second. When none has come for 5 minutes (**Settings → Problem checks**, 1 to 60 minutes) the server is marked **frozen**, its History says so, and a problem is raised, which closes by itself when the server ticks again. Ideal does not restart a frozen server: a long mission load or a save can look the same for a while. A server without a mission has no game loop to watch and is never called frozen.
+
+**Talking to a running server.** While a mission is running, the add-on card on the Overview tab also lets a server admin:
+
+- **send a message** to the chat of everyone in the mission (one line, up to 300 characters);
+- **kick or ban** a connected player. A ban is the game's own: the Steam ID goes into `ban.txt` in the server's folder, for that server only. Ideal keeps no ban list of its own and has no button to lift a ban; take the ID out of that file and restart the server;
+- **lock and unlock** the server. The game does not report whether it is locked, so neither does Ideal;
+- **restart the mission**, go back to the role or mission selection, or **load another mission** from the server's `mpmissions` folder. A mission whose file name has a space in it cannot be loaded this way.
+
+Every one of these is recorded in the server's History with who did it. They are the game's server commands (`#kick`, `#exec ban`, `#lock`, `#restart`, `#mission`…), given with the server's `serverCommandPassword`. The add-on fetches what Ideal asks from inside the running mission, once a second, so none of this is available between missions or on a frozen server. If the server answers that it did not accept a command, its `serverCommandPassword` was changed in `server.cfg` after it started: restart it.
 
 It works by itself: the add-on is part of Ideal's binary, is written to `servers/<slug>/ideal_agent/` at each start and added to the end of the server mods. Nothing is installed into the game or the branch. The Overview tab shows its state and has the switch to leave it out for one server; the switch takes effect at the next start. It needs a 64-bit server binary, and a build of Ideal that carries the add-on's library (the releases for Linux and Windows on amd64 do).
 
@@ -470,7 +483,7 @@ Both need a C compiler, as the SQLite driver already does. A build of Ideal made
 
 `cmd/fakearma` builds a small program that takes the dedicated server's arguments, holds the game port and writes an RPT file, so that starting, stopping, restarting and crashing a server can be tried on a machine without Arma 3. Copy it into a branch's folder under the server binary's name (`arma3server_x64.exe` or `arma3server_x64`) and Ideal starts it like the real thing. A file `fakearma.ctl` in its profiles folder steers it: `exit 3`, `crash`, `log some text`. It is not part of a release.
 
-When Ideal has put its add-on into the server folder, the stand-in also plays the add-on's part, through the same code the real library is built from: it reports a mission, a frame rate and players, and answers Ideal's commands. More verbs steer that: `players 5`, `endmission`, `mission name.Altis`, `freeze` (the game loop goes quiet while the process stays) and `thaw`. This exercises Ideal's side and the library, not the add-on's scripts, which only the game can run.
+When Ideal has put its add-on into the server folder, the stand-in also plays the add-on's part, through the same code the real library is built from: it reports a mission, a frame rate and players, and answers Ideal's commands. More verbs steer that: `players 5`, `endmission`, `mission name.Altis`, `freeze` (the game loop goes quiet while the process stays) and `thaw`. It writes messages to the players into its RPT and obeys the server commands Ideal sends (`#kick`, `#exec ban` into a `ban.txt` of its own, `#lock`, `#unlock`, `#restart`, `#missions`, `#mission`, `#shutdown`), given the `serverCommandPassword` of its config. This exercises Ideal's side and the library, not the add-on's scripts, which only the game can run.
 
 ### Production-like local run
 
