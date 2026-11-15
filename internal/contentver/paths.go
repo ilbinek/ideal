@@ -179,7 +179,15 @@ func EnsureModMigrated(modID int, workshopID string) error {
 	if current != nil {
 		currentGen = current.Generation
 	} else {
-		currentGen = gens[len(gens)-1]
+		recorded, err := database.ListModGenerations(modID)
+		if err != nil {
+			return err
+		}
+		known := make(map[int]bool, len(recorded))
+		for _, g := range recorded {
+			known[g.Generation] = true
+		}
+		currentGen = adoptableGeneration(gens, known, func(g int) bool { return modGenerationProtected(modID, g) })
 	}
 
 	for _, g := range gens {
@@ -272,7 +280,15 @@ func EnsureBranchMigrated(branchID int, installPath string) error {
 	if current != nil {
 		currentGen = current.Generation
 	} else {
-		currentGen = gens[len(gens)-1]
+		recorded, err := database.ListBranchGenerations(branchID)
+		if err != nil {
+			return err
+		}
+		known := make(map[int]bool, len(recorded))
+		for _, g := range recorded {
+			known[g.Generation] = true
+		}
+		currentGen = adoptableGeneration(gens, known, func(g int) bool { return branchGenerationProtected(branchID, g) })
 	}
 
 	branch, _ := database.GetBranch(branchID)
@@ -293,6 +309,27 @@ func EnsureBranchMigrated(branchID int, installPath string) error {
 		}
 	}
 	return nil
+}
+
+// adoptableGeneration picks the generation to take as current when the
+// database names none: the newest folder on disk that the database has no
+// record of, which is content from before generations were recorded. It
+// returns 0 when there is none.
+//
+// A folder that has a record, or that is being written right now, is not
+// adopted. It is a download in progress or one that was given up: its record
+// says "not current" on purpose. This runs whenever a mod's or branch's files
+// are looked up, and taking the newest folder regardless made a first install
+// that was still downloading the current, "installed" one.
+func adoptableGeneration(onDisk []int, recorded map[int]bool, writing func(int) bool) int {
+	for i := len(onDisk) - 1; i >= 0; i-- {
+		g := onDisk[i]
+		if recorded[g] || writing(g) {
+			continue
+		}
+		return g
+	}
+	return 0
 }
 
 func listOnDiskGenerations(root string) ([]int, error) {
