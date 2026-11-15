@@ -23,6 +23,7 @@ import (
 	"arma3modmanager/internal/server"
 	"arma3modmanager/internal/updatecheck"
 	"arma3modmanager/internal/utils"
+	"arma3modmanager/internal/version"
 	"arma3modmanager/internal/workshop"
 )
 
@@ -68,6 +69,9 @@ func SessionHandler(w http.ResponseWriter, r *http.Request) {
 	if serverIDs == nil {
 		serverIDs = []int{}
 	}
+	// Signed-in users only: the login page must not tell visitors which
+	// version is running.
+	resp["version"] = version.Version
 	resp["subjectType"] = p.SubjectType
 	resp["permissions"] = map[string]interface{}{
 		"isFullAdmin":       p.IsFullAdmin,

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 
+	"arma3modmanager/internal/appupdate"
 	"arma3modmanager/internal/auth"
 	"arma3modmanager/internal/automation"
 	"arma3modmanager/internal/config"
@@ -14,6 +15,7 @@ import (
 	"arma3modmanager/internal/steam"
 	"arma3modmanager/internal/updatecheck"
 	"arma3modmanager/internal/utils"
+	"arma3modmanager/internal/version"
 	"arma3modmanager/web"
 )
 
@@ -35,7 +37,9 @@ func main() {
 	server.Init()
 
 	updatecheck.Default.Start()
+	appupdate.Default.Start()
 
+	log.Printf("[IDEAL] version: %s", version.Version)
 	log.Printf("[IDEAL] data directory: %s", utils.DataRoot())
 
 	// Initialize the built-in Steam (gosteam) token/state store.

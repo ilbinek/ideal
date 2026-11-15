@@ -39,6 +39,11 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("GET /api/settings/site", apiFullAdmin(GetSiteSettingsHandler))
 	mux.HandleFunc("PUT /api/settings/site", apiFullAdmin(PutSiteSettingsHandler))
 
+	// Ideal's own version and release check (full admin)
+	mux.HandleFunc("GET /api/app-update", apiFullAdmin(GetAppUpdateHandler))
+	mux.HandleFunc("POST /api/app-update/check", apiFullAdmin(CheckAppUpdateHandler))
+	mux.HandleFunc("PUT /api/settings/app-update", apiFullAdmin(PutAppUpdateSettingsHandler))
+
 	// Steam login (built-in gosteam downloader) — full admin
 	mux.HandleFunc("GET /api/steam/status", apiFullAdmin(SteamStatusHandler))
 	mux.HandleFunc("GET /api/steam/login/stream", apiFullAdmin(SteamLoginStreamHandler))
