@@ -462,10 +462,37 @@ export interface ProfileFileEntry {
   modTime: string;
 }
 
+/** A part of a log file, cut on line boundaries. Offsets are in bytes. */
 export interface LogContent {
   content: string;
   totalSize: number;
+  /** Where the content starts in the file. */
   offset: number;
+  /** Where it ends, which is where the next part continues. */
   nextOffset?: number;
   truncated?: boolean;
+}
+
+/** One line found by searching a whole log file. */
+export interface LogMatch {
+  /** 1-based line number in the file. */
+  line: number;
+  /** Byte offset of the start of the line. */
+  offset: number;
+  text: string;
+}
+
+export interface LogSearchResult {
+  matches: LogMatch[];
+  /** Every matching line; `matches` holds only the first ones. */
+  total: number;
+  truncated: boolean;
+  lines: number;
+  size: number;
+}
+
+/** One line of Ideal's own log; `seq` lets a page ask for what came after. */
+export interface AppLogLine {
+  seq: number;
+  text: string;
 }

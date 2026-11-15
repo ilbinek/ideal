@@ -21,8 +21,10 @@ import { api, ApiError } from "@/lib/api";
 import { patchServerStatus, useServers } from "@/hooks/useServers";
 import { permissionsOf, useSession } from "@/hooks/useSession";
 import { useHeadlessLogs, useServerLogs } from "@/hooks/useServerLogs";
+import { useLogFile } from "@/hooks/useLogFile";
 import { formatDate, formatBytes, formatCpuPercent, formatBytesPerSec, formatDuration, cpuGaugeFill, memoryGaugeFill, formatMemoryOfHost, copyText } from "@/lib/utils";
 import { HalfCircleGauge } from "@/components/HalfCircleGauge";
+import { LogPane } from "@/components/LogViewer";
 import { QueryError } from "@/components/QueryError";
 import { useConfirm } from "@/components/ui/confirm";
 import { SignatureBadge } from "@/components/SignatureBadge";
@@ -1993,8 +1995,6 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
   const confirm = useConfirm();
   const queryClient = useQueryClient();
   const { text, activePath } = useServerLogs(serverId, isRunning);
-  const logRef = useRef<HTMLPreElement>(null);
-  const [autoScroll, setAutoScroll] = useState(true);
   const [view, setView] = useState<"live" | "file">(isRunning ? "live" : "file");
   const [logError, setLogError] = useState("");
   const logs = useQuery({
@@ -2003,13 +2003,10 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
     refetchInterval: isRunning ? 2000 : false,
   });
   const [viewed, setViewed] = useState<string | null>(null);
-  const [archived, setArchived] = useState("");
-  const [archivedMeta, setArchivedMeta] = useState<{
-    nextOffset: number;
-    totalSize: number;
-    truncated: boolean;
-  } | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const file = useLogFile(
+    viewed ? (part) => api.getServerLog(serverId, viewed, part) : null,
+    viewed ? `${serverId}/${viewed}` : null,
+  );
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
@@ -2044,14 +2041,6 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
   }, [isRunning, viewed]);
 
   const showingLive = isRunning && view === "live";
-  const viewerText = showingLive
-    ? text || "Waiting for log output..."
-    : archived || "Select a log file";
-
-  useEffect(() => {
-    if (!autoScroll || !logRef.current) return;
-    logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [viewerText, autoScroll]);
 
   const activeSessionName = activePath ? activePath.split(/[/\\]/).pop() : "";
 
@@ -2083,54 +2072,18 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
     else setChecked(new Set(allLogNames));
   };
 
-  const loadArchived = useCallback(
-    async (name: string) => {
-      setLogError("");
-      setViewed(name);
-      setView("file");
-      setArchivedMeta(null);
-      try {
-        const data = await api.getServerLog(serverId, name, 0);
-        setArchived(data.content);
-        const nextOffset = data.nextOffset ?? data.offset + data.content.length;
-        setArchivedMeta({
-          nextOffset,
-          totalSize: data.totalSize,
-          truncated: !!data.truncated || nextOffset < data.totalSize,
-        });
-      } catch (err) {
-        setArchived("");
-        setLogError(err instanceof Error ? err.message : "Failed to load log");
-      }
-    },
-    [serverId],
-  );
-
-  const loadMoreArchived = useCallback(async () => {
-    if (!viewed || !archivedMeta?.truncated || loadingMore) return;
-    setLoadingMore(true);
+  // Opens a log file in the viewer; the file hook loads it, starting at its end.
+  const loadArchived = useCallback((name: string) => {
     setLogError("");
-    try {
-      const data = await api.getServerLog(serverId, viewed, archivedMeta.nextOffset);
-      setArchived((prev) => prev + data.content);
-      const nextOffset = data.nextOffset ?? data.offset + data.content.length;
-      setArchivedMeta({
-        nextOffset,
-        totalSize: data.totalSize,
-        truncated: !!data.truncated || nextOffset < data.totalSize,
-      });
-    } catch (err) {
-      setLogError(err instanceof Error ? err.message : "Failed to load more");
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [archivedMeta, loadingMore, serverId, viewed]);
+    setViewed(name);
+    setView("file");
+  }, []);
 
   // When stopped, auto-open the newest historic log so the viewer isn't blank.
   useEffect(() => {
     if (isRunning || viewed || !logs.data?.length) return;
     const newest = logs.data[0]?.name;
-    if (newest) void loadArchived(newest);
+    if (newest) loadArchived(newest);
   }, [isRunning, logs.data, viewed, loadArchived]);
 
   const remove = useMutation({
@@ -2145,8 +2098,6 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
       });
       if (viewed === name) {
         setViewed(null);
-        setArchived("");
-        setArchivedMeta(null);
         setView(isRunning ? "live" : "file");
       }
       queryClient.invalidateQueries({ queryKey: ["serverLogs", serverId] });
@@ -2164,8 +2115,6 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
       setChecked(new Set());
       if (viewed && res.deleted.includes(viewed)) {
         setViewed(null);
-        setArchived("");
-        setArchivedMeta(null);
         setView(isRunning ? "live" : "file");
       }
       queryClient.invalidateQueries({ queryKey: ["serverLogs", serverId] });
@@ -2448,14 +2397,6 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
-                checked={autoScroll}
-                onChange={(e) => setAutoScroll(e.target.checked)}
-              />
-              Auto-scroll
-            </label>
             <Button
               size="sm"
               variant="outline"
@@ -2489,31 +2430,15 @@ function LogsTab({ serverId, isRunning }: { serverId: number; isRunning: boolean
           </div>
         </CardHeader>
         <CardContent>
-          {!showingLive && archivedMeta?.truncated && (
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/50 px-2 py-1.5 text-xs text-muted-foreground">
-              <span>
-                Showing {Math.min(archivedMeta.nextOffset, archivedMeta.totalSize).toLocaleString()} of{" "}
-                {archivedMeta.totalSize.toLocaleString()} bytes
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={loadingMore}
-                onClick={() => void loadMoreArchived()}
-              >
-                {loadingMore ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : null}
-                Load more
-              </Button>
-            </div>
-          )}
-          <pre
-            ref={logRef}
-            className="max-h-[500px] overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap"
-          >
-            {viewerText}
-          </pre>
+          <LogPane
+            live={showingLive}
+            liveText={text}
+            file={file}
+            fileName={viewed}
+            onSearchFile={
+              viewed ? (query) => api.searchServerLog(serverId, viewed, query) : undefined
+            }
+          />
         </CardContent>
       </Card>
       </div>
@@ -3282,17 +3207,12 @@ function HeadlessLogsPanel({
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const { text, activePath } = useHeadlessLogs(serverId, slot, isRunning);
-  const logRef = useRef<HTMLPreElement>(null);
-  const [autoScroll, setAutoScroll] = useState(true);
   const [view, setView] = useState<"live" | "file">(isRunning ? "live" : "file");
   const [selected, setSelected] = useState<string | null>(null);
-  const [archived, setArchived] = useState("");
-  const [archivedMeta, setArchivedMeta] = useState<{
-    nextOffset: number;
-    totalSize: number;
-    truncated: boolean;
-  } | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const file = useLogFile(
+    selected ? (part) => api.getHeadlessLog(serverId, slot, selected, part) : null,
+    selected ? `${serverId}/${slot}/${selected}` : null,
+  );
   const [logError, setLogError] = useState("");
 
   const logs = useQuery({
@@ -3303,8 +3223,6 @@ function HeadlessLogsPanel({
 
   useEffect(() => {
     setSelected(null);
-    setArchived("");
-    setArchivedMeta(null);
     setLogError("");
     setView(isRunning ? "live" : "file");
   }, [slot, isRunning]);
@@ -3316,57 +3234,13 @@ function HeadlessLogsPanel({
   }, [isRunning, queryClient, serverId, slot]);
 
   const showingLive = isRunning && view === "live";
-  const viewerText = showingLive
-    ? text || "Waiting for log output..."
-    : archived || "Select a log file";
 
-  useEffect(() => {
-    if (!autoScroll || !logRef.current) return;
-    logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [viewerText, autoScroll]);
-
-  const loadArchived = useCallback(
-    async (name: string) => {
-      setLogError("");
-      setSelected(name);
-      setView("file");
-      setArchivedMeta(null);
-      try {
-        const data = await api.getHeadlessLog(serverId, slot, name, 0);
-        setArchived(data.content);
-        const nextOffset = data.nextOffset ?? data.offset + data.content.length;
-        setArchivedMeta({
-          nextOffset,
-          totalSize: data.totalSize,
-          truncated: !!data.truncated || nextOffset < data.totalSize,
-        });
-      } catch (err) {
-        setArchived("");
-        setLogError(err instanceof Error ? err.message : "Failed to load log");
-      }
-    },
-    [serverId, slot],
-  );
-
-  const loadMoreArchived = useCallback(async () => {
-    if (!selected || !archivedMeta?.truncated || loadingMore) return;
-    setLoadingMore(true);
+  // Opens a log file in the viewer; the file hook loads it, starting at its end.
+  const loadArchived = (name: string) => {
     setLogError("");
-    try {
-      const data = await api.getHeadlessLog(serverId, slot, selected, archivedMeta.nextOffset);
-      setArchived((prev) => prev + data.content);
-      const nextOffset = data.nextOffset ?? data.offset + data.content.length;
-      setArchivedMeta({
-        nextOffset,
-        totalSize: data.totalSize,
-        truncated: !!data.truncated || nextOffset < data.totalSize,
-      });
-    } catch (err) {
-      setLogError(err instanceof Error ? err.message : "Failed to load more");
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [archivedMeta, loadingMore, selected, serverId, slot]);
+    setSelected(name);
+    setView("file");
+  };
 
   const remove = useMutation({
     mutationFn: (name: string) => api.deleteHeadlessLog(serverId, slot, name),
@@ -3374,8 +3248,6 @@ function HeadlessLogsPanel({
       setLogError("");
       if (selected === name) {
         setSelected(null);
-        setArchived("");
-        setArchivedMeta(null);
         setView(isRunning ? "live" : "file");
       }
       queryClient.invalidateQueries({ queryKey: ["headlessLogs", serverId, slot] });
@@ -3522,14 +3394,6 @@ function HeadlessLogsPanel({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
-                checked={autoScroll}
-                onChange={(e) => setAutoScroll(e.target.checked)}
-              />
-              Auto-scroll
-            </label>
             <Button
               size="sm"
               variant="outline"
@@ -3544,31 +3408,17 @@ function HeadlessLogsPanel({
           </div>
         </CardHeader>
         <CardContent>
-          {!showingLive && archivedMeta?.truncated && (
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/50 px-2 py-1.5 text-xs text-muted-foreground">
-              <span>
-                Showing {Math.min(archivedMeta.nextOffset, archivedMeta.totalSize).toLocaleString()} of{" "}
-                {archivedMeta.totalSize.toLocaleString()} bytes
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={loadingMore}
-                onClick={() => void loadMoreArchived()}
-              >
-                {loadingMore ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : null}
-                Load more
-              </Button>
-            </div>
-          )}
-          <pre
-            ref={logRef}
-            className="h-[28rem] overflow-auto rounded-md bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap"
-          >
-            {viewerText}
-          </pre>
+          <LogPane
+            live={showingLive}
+            liveText={text}
+            file={file}
+            fileName={selected}
+            onSearchFile={
+              selected
+                ? (query) => api.searchHeadlessLog(serverId, slot, selected, query)
+                : undefined
+            }
+          />
         </CardContent>
       </Card>
     </div>

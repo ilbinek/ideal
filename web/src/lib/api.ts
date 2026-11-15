@@ -1,4 +1,5 @@
 import type {
+  AppLogLine,
   AppUpdateStatus,
   AppUser,
   ArmaBranch,
@@ -12,6 +13,7 @@ import type {
   LaunchArgs,
   LogContent,
   LogEntry,
+  LogSearchResult,
   Mod,
   ModDetail,
   Modset,
@@ -96,6 +98,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   return text ? (JSON.parse(text) as T) : (undefined as T);
+}
+
+/** Which part of a log to read: from a byte offset, or the end of the file. */
+export interface LogReadOptions {
+  offset?: number;
+  limit?: number;
+  /** Read the end of the file instead of from offset. */
+  tail?: boolean;
+}
+
+function logWindowQuery(window: LogReadOptions): string {
+  return new URLSearchParams({
+    ...(window.offset != null ? { offset: String(window.offset) } : {}),
+    ...(window.limit != null ? { limit: String(window.limit) } : {}),
+    ...(window.tail ? { tail: "1" } : {}),
+  }).toString();
 }
 
 export const api = {
@@ -359,6 +377,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(settings),
     }),
+  // Ideal's own log
+  getAppLog: (after: number) =>
+    request<{ lines: AppLogLine[]; latest: number }>(`/api/app-log?after=${after}`),
+  appLogDownloadUrl: "/api/app-log/download",
+
   // Problems inbox
   getProblems: (includeResolved = false) =>
     request<ProblemsView>(`/api/problems${includeResolved ? "?state=all" : ""}`),
@@ -437,12 +460,14 @@ export const api = {
 
   // Logs
   listServerLogs: (id: number) => request<LogEntry[]>(`/api/servers/${id}/logs`),
-  getServerLog: (id: number, filename: string, offset?: number, limit?: number) =>
+  getServerLog: (id: number, filename: string, window: LogReadOptions = {}) =>
     request<LogContent>(
-      `/api/servers/${id}/logs/${encodeURIComponent(filename)}?${new URLSearchParams({
-        ...(offset != null ? { offset: String(offset) } : {}),
-        ...(limit != null ? { limit: String(limit) } : {}),
-      })}`,
+      `/api/servers/${id}/logs/${encodeURIComponent(filename)}?${logWindowQuery(window)}`,
+    ),
+  /** Searches every line of the file, ignoring case. */
+  searchServerLog: (id: number, filename: string, query: string) =>
+    request<LogSearchResult>(
+      `/api/servers/${id}/logs/${encodeURIComponent(filename)}/search?${new URLSearchParams({ q: query })}`,
     ),
   deleteServerLog: (id: number, filename: string) =>
     request<{ ok: boolean }>(`/api/servers/${id}/logs/${encodeURIComponent(filename)}`, {
@@ -498,12 +523,13 @@ export const api = {
     }),
   listHeadlessLogs: (id: number, slot: number) =>
     request<LogEntry[]>(`/api/servers/${id}/headless/${slot}/logs`),
-  getHeadlessLog: (id: number, slot: number, filename: string, offset?: number, limit?: number) =>
+  getHeadlessLog: (id: number, slot: number, filename: string, window: LogReadOptions = {}) =>
     request<LogContent>(
-      `/api/servers/${id}/headless/${slot}/logs/${encodeURIComponent(filename)}?${new URLSearchParams({
-        ...(offset != null ? { offset: String(offset) } : {}),
-        ...(limit != null ? { limit: String(limit) } : {}),
-      })}`,
+      `/api/servers/${id}/headless/${slot}/logs/${encodeURIComponent(filename)}?${logWindowQuery(window)}`,
+    ),
+  searchHeadlessLog: (id: number, slot: number, filename: string, query: string) =>
+    request<LogSearchResult>(
+      `/api/servers/${id}/headless/${slot}/logs/${encodeURIComponent(filename)}/search?${new URLSearchParams({ q: query })}`,
     ),
   deleteHeadlessLog: (id: number, slot: number, filename: string) =>
     request<{ ok: boolean }>(

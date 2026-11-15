@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Loader2, ScrollText } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { Downloader } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,23 @@ export function SettingsPage() {
       <AutomationSettingsCard />
       <MonitorSettingsCard />
       <AppUpdateCard />
+      <Card className="max-w-xl">
+        <CardHeader>
+          <CardTitle className="text-base">Ideal's log</CardTitle>
+          <CardDescription>
+            What Ideal itself logged, for when something went wrong and the page did not say why.
+            It is also written to <span className="font-mono text-xs">logs/ideal.log</span> in
+            the data folder.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild variant="outline">
+            <Link to="/system/log">
+              <ScrollText className="size-4" /> Open the log
+            </Link>
+          </Button>
+        </CardContent>
+      </Card>
     </div>
   );
 }

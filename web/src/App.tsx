@@ -16,6 +16,7 @@ import { Login } from "@/pages/Login";
 import { Dashboard } from "@/pages/Dashboard";
 import { Modsets } from "@/pages/Modsets";
 import { Problems } from "@/pages/Problems";
+import { SystemLog } from "@/pages/SystemLog";
 import { Mods } from "@/pages/Mods";
 import { ModDetail } from "@/pages/ModDetail";
 import { SettingsPage } from "@/pages/Settings";
@@ -150,6 +151,14 @@ export default function App() {
                 element={
                   <RequirePerm allow={(p) => p.isFullAdmin}>
                     <SettingsPage />
+                  </RequirePerm>
+                }
+              />
+              <Route
+                path="/system/log"
+                element={
+                  <RequirePerm allow={(p) => p.isFullAdmin}>
+                    <SystemLog />
                   </RequirePerm>
                 }
               />
