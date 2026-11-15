@@ -461,6 +461,20 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(mods),
     }),
+  /** Restart in so many minutes; the players are warned on the way. */
+  requestRestart: (id: number, minutes: number) =>
+    request<{ adhocRestartAt: number }>(`/api/servers/${id}/restart-warned`, {
+      method: "POST",
+      body: JSON.stringify({ minutes }),
+    }),
+  /** Restart as soon as the server has been empty for a minute. */
+  requestRestartWhenEmpty: (id: number) =>
+    request<{ restartWhenEmpty: boolean }>(`/api/servers/${id}/restart-when-empty`, {
+      method: "POST",
+    }),
+  /** Calls off whichever restart was asked for. */
+  cancelRequestedRestart: (id: number) =>
+    request<{ ok: boolean }>(`/api/servers/${id}/restart-warned`, { method: "DELETE" }),
   /** How the server's mods differ from its modset. */
   getServerModsetDiff: (id: number) =>
     request<ModsetDiff>(`/api/servers/${id}/mods/modset-diff`),

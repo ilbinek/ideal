@@ -44,6 +44,8 @@ const eventLabels: Record<string, string> = {
   retry_scheduled: "Restart scheduled",
   gave_up: "Gave up restarting",
   planned_restart: "Planned restart",
+  restart_requested: "Restart asked for",
+  restart_cancelled: "Restart called off",
   planned_skipped: "Planned restart skipped",
   planned_missed: "Planned restart missed",
   warning_sent: "Warning sent to players",

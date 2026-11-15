@@ -15,6 +15,7 @@ import { patchServerStatus, useServers } from "@/hooks/useServers";
 import { permissionsOf, useSession } from "@/hooks/useSession";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryError } from "@/components/QueryError";
+import { RestartNeededBadge } from "@/components/RestartControls";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -284,6 +285,7 @@ export function Servers() {
                       </Link>
                     </CardTitle>
                     <Badge variant={statusVariant(status)}>{status}</Badge>
+                    <RestartNeededBadge live={live} />
                     {perms.isFullAdmin && (srv.cpuAffinity?.length ?? 0) > 0 && (
                       <Badge variant="outline" className="font-mono text-[10px]">
                         CPU{" "}

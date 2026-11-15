@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Copy, Loader2, Play, RotateCcw, Square, Trash2 } from "lucide-react";
+import { ArrowLeft, Clock, Copy, Loader2, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { patchServerStatus, useServers } from "@/hooks/useServers";
 import { permissionsOf, useSession } from "@/hooks/useSession";
@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
 import { AutomationTab } from "@/components/AutomationTab";
+import { RestartBanner, RestartLaterDialog } from "@/components/RestartControls";
 import {
   Dialog,
   DialogContent,
@@ -213,6 +214,7 @@ function ServerPage({ serverId }: { serverId: number }) {
   const tab = parseTab(searchParams.get("tab"));
   const setTab = (next: Tab) => setSearchParams(next === "overview" ? {} : { tab: next });
   const [duplicateOpen, setDuplicateOpen] = useState(false);
+  const [restartLaterOpen, setRestartLaterOpen] = useState(false);
 
   const server = useQuery({
     queryKey: ["servers", serverId],
@@ -413,6 +415,16 @@ function ServerPage({ serverId }: { serverId: number }) {
           >
             <RotateCcw className="size-3.5" /> Restart
           </Button>
+          {status === "running" && (
+            <Button
+              size="sm"
+              variant="outline"
+              title="Restart in a while with a warning to the players, or when the server is empty"
+              onClick={() => setRestartLaterOpen(true)}
+            >
+              <Clock className="size-3.5" /> Later
+            </Button>
+          )}
           {perms.isFullAdmin && (
             <Button
               size="sm"
@@ -461,6 +473,20 @@ function ServerPage({ serverId }: { serverId: number }) {
           {actionError}
         </p>
       )}
+
+      <RestartBanner
+        serverId={serverId}
+        live={live}
+        onRestartNow={() => restart.mutate()}
+        restartBusy={restart.isPending || start.isPending || stop.isPending || isStopping}
+        onRestartLater={() => setRestartLaterOpen(true)}
+      />
+      <RestartLaterDialog
+        serverId={serverId}
+        live={live}
+        open={restartLaterOpen}
+        onOpenChange={setRestartLaterOpen}
+      />
 
       <div className="flex flex-wrap gap-1 border-b border-border">
         {TABS.map((t) => (

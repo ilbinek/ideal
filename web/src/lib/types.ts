@@ -414,6 +414,22 @@ export interface ServerStatusSnapshot {
   nextRestartAt?: number;
   /** All automation is paused globally. */
   paused?: boolean;
+  /** Unix seconds of a restart someone asked for. */
+  adhocRestartAt?: number;
+  /** A restart is waiting for the server to be empty. */
+  restartWhenEmpty?: boolean;
+  /** The server runs content a start would no longer load; drift says what changed. */
+  restartNeeded?: boolean;
+  drift?: DriftItem[];
+  /** Connected players, when something can tell. Absent means unknown, not zero. */
+  players?: number;
+}
+
+/** One way a running server's content differs from what a start would load now. */
+export interface DriftItem {
+  kind: "branch_updated" | "branch_changed" | "mod_updated" | "mod_added" | "mod_removed";
+  id: number;
+  name: string;
 }
 
 export interface RestartSlot {
