@@ -1,8 +1,43 @@
 package sync
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/tbdevent/gosteam/pkg/manifest"
 )
+
+// EstimateWrite says how many bytes installing newM into outDir will write
+// anew, and how large the installed content is in total. A file counts in full
+// when it is not on disk yet or its content differs from oldM; a file that is
+// there with an unchanged hash costs nothing, which is what Sync does with it.
+//
+// It is an upper estimate for changed files, whose reused chunks are copied
+// rather than downloaded but are still written to a new file. It reads no file
+// contents, only whether each file exists.
+func EstimateWrite(outDir string, newM, oldM *manifest.Manifest) (write, total uint64) {
+	oldByName := map[string]*manifest.File{}
+	if oldM != nil {
+		for i := range oldM.Files {
+			oldByName[oldM.Files[i].Name] = &oldM.Files[i]
+		}
+	}
+	for i := range newM.Files {
+		nf := &newM.Files[i]
+		if nf.IsDirectory() {
+			continue
+		}
+		total += nf.Size
+		_, err := os.Stat(filepath.Join(outDir, filepath.FromSlash(nf.Name)))
+		if err == nil {
+			if of := oldByName[nf.Name]; of != nil && shaEqual(of.SHA, nf.SHA) {
+				continue
+			}
+		}
+		write += nf.Size
+	}
+	return write, total
+}
 
 // reuseOp says a new chunk's content can likely be obtained from existing
 // on-disk data at SrcOffset (the offset of the matching chunk in the old file,

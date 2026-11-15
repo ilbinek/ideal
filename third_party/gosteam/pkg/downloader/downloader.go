@@ -38,6 +38,13 @@ type Config struct {
 	// ProgressInterval throttles PhaseDownloading events per item (other phases
 	// always fire). Defaults to 100ms.
 	ProgressInterval time.Duration
+
+	// Preflight, if set, is asked before an item's files are touched, once it
+	// is known how much the download will write (need) and how large the item
+	// is installed (total). An error from it ends the item with that error;
+	// nothing has been written to the item's folder at that point. It may be
+	// called by several goroutines at once.
+	Preflight func(item workshop.Item, need, total uint64) error
 }
 
 // Phase identifies the stage of an item's lifecycle in a progress event.
@@ -251,6 +258,12 @@ func (d *Downloader) downloadItem(ctx context.Context, item workshop.Item) (stat
 	}
 
 	outDir := filepath.Join(d.cfg.OutDir, fmt.Sprint(item.PubFileID))
+	if d.cfg.Preflight != nil {
+		need, size := syncpkg.EstimateWrite(outDir, newM, oldM)
+		if err = d.cfg.Preflight(item, need, size); err != nil {
+			return stats, err
+		}
+	}
 	stats, err = d.syncer.Sync(ctx, syncpkg.Target{
 		AppID:      item.AppID,
 		DepotID:    item.DepotID,
