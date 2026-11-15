@@ -6,6 +6,7 @@ package workshop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -109,6 +110,49 @@ func (r *Resolver) resolveInto(ctx context.Context, appID, depot uint32, ids []u
 		})
 	}
 	return nil
+}
+
+// ErrUnavailable marks an item that cannot be downloaded however often it is
+// tried: Steam does not know it, will not show it to this account, or it is
+// not a single piece of depot content. Errors from ResolveOne match it with
+// errors.Is; any other error from there (a timeout, a lost connection) may
+// well go away on a retry.
+var ErrUnavailable = errors.New("workshop item unavailable")
+
+// ResolveOne resolves a single published-file id for appID. Unlike Resolve it
+// does not expand collections: a caller that tracks one download per id needs
+// one item per id, so a collection is reported as unavailable.
+func (r *Resolver) ResolveOne(ctx context.Context, appID uint32, id uint64) (Item, error) {
+	depot, err := r.workshopDepot(ctx, appID)
+	if err != nil {
+		return Item{}, err
+	}
+	details, err := r.getDetails(ctx, []uint64{id})
+	if err != nil {
+		return Item{}, err
+	}
+	for _, d := range details {
+		if d.GetPublishedfileid() != id {
+			continue
+		}
+		if res := steamlang.EResult(d.GetResult()); res != steamlang.EResult_OK {
+			return Item{}, fmt.Errorf("workshop: item %d lookup failed: %v: %w", id, res, ErrUnavailable)
+		}
+		if d.GetFileType() == fileTypeCollection {
+			return Item{}, fmt.Errorf("workshop: item %d is a collection, not a single item: %w", id, ErrUnavailable)
+		}
+		if d.GetHcontentFile() == 0 {
+			return Item{}, fmt.Errorf("workshop: item %d has no downloadable depot content: %w", id, ErrUnavailable)
+		}
+		return Item{
+			PubFileID:  id,
+			AppID:      appID,
+			DepotID:    depot,
+			ManifestID: d.GetHcontentFile(),
+			Title:      d.GetTitle(),
+		}, nil
+	}
+	return Item{}, fmt.Errorf("workshop: item %d: Steam returned no details: %w", id, ErrUnavailable)
 }
 
 // getDetails calls PublishedFile.GetDetails for a batch of ids.

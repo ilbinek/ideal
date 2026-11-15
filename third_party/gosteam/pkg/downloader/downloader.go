@@ -178,6 +178,21 @@ func (d *Downloader) DownloadItems(ctx context.Context, items []workshop.Item) [
 	return results
 }
 
+// ResolveOne resolves one published-file id without expanding collections. See
+// workshop.Resolver.ResolveOne for which failures are final.
+func (d *Downloader) ResolveOne(ctx context.Context, pubFileID uint64) (workshop.Item, error) {
+	return d.resolver.ResolveOne(ctx, d.cfg.AppID, pubFileID)
+}
+
+// DownloadItem downloads one resolved item and returns when it is done, has
+// failed, or ctx was cancelled; no goroutine of it outlives the call. Callers
+// that schedule items themselves (their own concurrency, cancelling one item
+// without the others) use this instead of DownloadItems. The chunk limit of
+// Config.MaxDownloads still holds across all calls on one Downloader.
+func (d *Downloader) DownloadItem(ctx context.Context, item workshop.Item) (syncpkg.Stats, error) {
+	return d.downloadItem(ctx, item)
+}
+
 func (d *Downloader) emit(p Progress) {
 	if d.cfg.OnProgress != nil {
 		d.cfg.OnProgress(p)
