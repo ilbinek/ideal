@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"arma3modmanager/internal/config"
 	"arma3modmanager/internal/database"
 )
 
@@ -224,8 +223,13 @@ func DestroySession(w http.ResponseWriter, r *http.Request) {
 	clearSessionCookie(w, r)
 }
 
-func ValidatePassword(password string) bool {
-	return password == config.AppConfig.Password
+// SessionToken returns the session token a request carries, or "".
+func SessionToken(r *http.Request) string {
+	cookie, err := r.Cookie(SessionCookieName)
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
 }
 
 // StartSessionCleanup periodically removes expired sessions from the database.

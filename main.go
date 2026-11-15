@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -23,6 +25,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		os.Exit(runCommand(os.Args[1:]))
+	}
+
 	// First, so that everything logged from here on is kept: in memory for the
 	// web UI and in logs/ideal.log, as well as on the console.
 	applog.Install(filepath.Join(utils.DataRoot(), "logs"))
@@ -37,6 +43,9 @@ func main() {
 		log.Fatal("Failed to initialize database:", err)
 	}
 	defer database.Close()
+	// An install from before passwords were hashed has its password in
+	// config.json; take it over before anything can ask for it.
+	auth.MigrateConfigPassword()
 	handlers.RefreshLogSecrets()
 
 	auth.StartSessionCleanup()
@@ -66,9 +75,10 @@ func main() {
 		log.Fatal("Failed to create addons directory:", err)
 	}
 
-	if config.AppConfig.Password == "changeme" {
-		log.Println("Error: Default password is still in use. Please change it in config.json")
-		os.Exit(1)
+	if !auth.PasswordIsSet() {
+		log.Printf("[IDEAL] No admin password has been set. Open the web UI to set one.\n" +
+			"  Until then, whoever opens it first sets the password and becomes the admin,\n" +
+			"  so do this before the port can be reached by anyone else.")
 	}
 
 	// Public mission downloads live under /dl/ so server slugs cannot collide with
@@ -118,4 +128,55 @@ func main() {
 	if err := http.ListenAndServe(addr, root); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// runCommand handles `ideal <command>`, for the few things that are done at the
+// machine rather than in the web UI. It returns the process's exit code.
+func runCommand(args []string) int {
+	switch args[0] {
+	case "reset-password":
+		return resetPassword()
+	case "version", "--version", "-v":
+		fmt.Println(version.Version)
+		return 0
+	case "help", "--help", "-h":
+		printUsage(os.Stdout)
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "ideal: unknown command %q\n\n", args[0])
+		printUsage(os.Stderr)
+		return 2
+	}
+}
+
+func printUsage(w io.Writer) {
+	fmt.Fprint(w, `Usage:
+  ideal                  run Ideal
+  ideal reset-password   forget the admin password, so the web UI asks for a new one
+  ideal version          print the version
+
+Ideal reads IDEAL_DATA_DIR (its data folder) and IDEAL_LISTEN (address to listen on).
+`)
+}
+
+// resetPassword is the way back in for an admin who has forgotten the password.
+// It needs access to the machine and the data folder, which is the same trust
+// that editing config.json used to need.
+func resetPassword() int {
+	if err := database.Init(); err != nil {
+		fmt.Fprintf(os.Stderr, "ideal: cannot open the database in %s: %v\n", utils.DataRoot(), err)
+		return 1
+	}
+	defer database.Close()
+	if err := auth.ResetPassword(); err != nil {
+		fmt.Fprintf(os.Stderr, "ideal: cannot reset the password: %v\n", err)
+		return 1
+	}
+	fmt.Printf(`The admin password of the install in %s has been removed,
+and everyone who was signed in with it has been signed out.
+
+Open the web UI now and set a new password: until you do, whoever opens it
+first becomes the admin. If Ideal is not running, start it first.
+`, utils.DataRoot())
+	return 0
 }

@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"arma3modmanager/internal/auth"
 	"arma3modmanager/internal/contentver"
@@ -30,22 +31,120 @@ import (
 
 // --- Auth ---
 
+// tooManyAttempts answers a password attempt that has to wait.
+func tooManyAttempts(w http.ResponseWriter, wait time.Duration) {
+	seconds := int(wait.Round(time.Second) / time.Second)
+	if seconds < 1 {
+		seconds = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	writeError(w, http.StatusTooManyRequests,
+		fmt.Sprintf("Too many wrong passwords. Try again in %s.", (time.Duration(seconds) * time.Second).String()))
+}
+
 func LoginAPIHandler(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Password string `json:"password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request")
+	if !decodeSmallJSON(w, r, &body) {
+		return
+	}
+	if !auth.PasswordIsSet() {
+		writeError(w, http.StatusConflict, "No admin password has been set yet. Open this site's setup page to set one.")
+		return
+	}
+	client := auth.ClientAddress(r)
+	if ok, wait := auth.Logins.Allow(client); !ok {
+		tooManyAttempts(w, wait)
 		return
 	}
 	if !auth.ValidatePassword(body.Password) {
+		failures := auth.Logins.Fail(client)
+		log.Printf("[auth] wrong admin password from %s (%d in a row)", client, failures)
 		writeError(w, http.StatusUnauthorized, "Invalid password")
 		return
 	}
+	auth.Logins.Succeed(client)
 	if err := auth.CreatePasswordAdminSession(w, r); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create session")
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// SetupAPIHandler sets the admin password of an install that has none yet and
+// signs the caller in. It is open to anyone who can reach the site, and only
+// until a password exists: whoever gets here first becomes the admin. That is
+// the owner's choice for first-time setup; the README says to finish setup
+// before the port is reachable by others.
+func SetupAPIHandler(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Password string `json:"password"`
+	}
+	if !decodeSmallJSON(w, r, &body) {
+		return
+	}
+	err := auth.SetInitialPassword(body.Password)
+	var rule *auth.PasswordRuleError
+	switch {
+	case errors.As(err, &rule):
+		writeError(w, http.StatusBadRequest, rule.Error())
+		return
+	case errors.Is(err, auth.ErrPasswordAlreadySet):
+		writeError(w, http.StatusConflict, "An admin password has already been set. Sign in with it.")
+		return
+	case err != nil:
+		log.Printf("[auth] first-time setup failed: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to set the password")
+		return
+	}
+	log.Printf("[auth] first-time setup completed from %s", auth.ClientAddress(r))
+	RefreshLogSecrets()
+	if err := auth.CreatePasswordAdminSession(w, r); err != nil {
+		writeError(w, http.StatusInternalServerError, "The password was set, but signing in failed. Sign in with it.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// ChangePasswordAPIHandler replaces the admin password. It asks for the
+// current one even from a signed-in full admin, so an unattended browser or a
+// Steam admin who never knew it cannot take it over.
+func ChangePasswordAPIHandler(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Current string `json:"current"`
+		New     string `json:"new"`
+	}
+	if !decodeSmallJSON(w, r, &body) {
+		return
+	}
+	client := auth.ClientAddress(r)
+	if ok, wait := auth.Logins.Allow(client); !ok {
+		tooManyAttempts(w, wait)
+		return
+	}
+	// Only a session that was itself made with the password survives the change.
+	keep := ""
+	if p := auth.FromContext(r.Context()); p != nil && p.SubjectType == database.SubjectPasswordAdmin {
+		keep = auth.SessionToken(r)
+	}
+	err := auth.ChangePassword(body.Current, body.New, keep)
+	var rule *auth.PasswordRuleError
+	switch {
+	case errors.Is(err, auth.ErrWrongPassword):
+		failures := auth.Logins.Fail(client)
+		log.Printf("[auth] wrong current password on a password change from %s (%d in a row)", client, failures)
+		writeError(w, http.StatusForbidden, "The current password is not correct.")
+		return
+	case errors.As(err, &rule):
+		writeError(w, http.StatusBadRequest, rule.Error())
+		return
+	case err != nil:
+		log.Printf("[auth] changing the password failed: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to change the password")
+		return
+	}
+	auth.Logins.Succeed(client)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -60,6 +159,9 @@ func SessionHandler(w http.ResponseWriter, r *http.Request) {
 		"authenticated": p != nil,
 		// The login page needs this before anyone is signed in.
 		"steamLoginEnabled": auth.SteamLoginEnabled(),
+		// True until the admin password has been set: the site then shows its
+		// setup page instead of the sign-in page.
+		"setupRequired": !auth.PasswordIsSet(),
 	}
 	if p == nil {
 		writeJSON(w, http.StatusOK, resp)
@@ -103,7 +205,14 @@ func SessionHandler(w http.ResponseWriter, r *http.Request) {
 // --- Settings ---
 
 func GetSettingsHandler(w http.ResponseWriter, r *http.Request) {
-	config, _ := database.GetConfig()
+	config, err := database.GetConfig()
+	if err != nil {
+		// Answering with defaults here would let the page save them over the
+		// real settings.
+		log.Printf("Error loading config: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to load settings")
+		return
+	}
 	resp := map[string]interface{}{
 		"username":                   "",
 		"apiKey":                     "",

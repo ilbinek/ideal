@@ -149,6 +149,9 @@ func migrate() error {
 	if err := migrateProblems(); err != nil {
 		return err
 	}
+	if err := migrateAuthSettings(); err != nil {
+		return err
+	}
 	return migrateUsers()
 }
 

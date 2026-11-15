@@ -19,10 +19,14 @@ func APIHandler() http.Handler {
 
 	// Public (no session required)
 	mux.HandleFunc("POST /api/login", LoginAPIHandler)
+	mux.HandleFunc("POST /api/setup", SetupAPIHandler)
 	mux.HandleFunc("POST /api/logout", LogoutAPIHandler)
 	mux.HandleFunc("GET /api/session", SessionHandler)
 	mux.HandleFunc("GET /api/auth/steam", auth.SteamOpenIDStartHandler)
 	mux.HandleFunc("GET /api/auth/steam/callback", auth.SteamOpenIDCallbackHandler)
+
+	// The admin password (full admin, and the current password)
+	mux.HandleFunc("POST /api/account/password", apiFullAdmin(ChangePasswordAPIHandler))
 
 	// Users (full admin)
 	mux.HandleFunc("GET /api/users", apiFullAdmin(ListUsersHandler))
@@ -176,7 +180,7 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("GET /api/servers/{id}/missions/{name}/download", apiServerAdmin(DownloadMissionHandler))
 	mux.HandleFunc("DELETE /api/servers/{id}/missions/{name}", apiServerAdmin(DeleteMissionHandler))
 
-	return mux
+	return sameOriginOnly(mux)
 }
 
 func attachPrincipal(next http.HandlerFunc) http.HandlerFunc {
