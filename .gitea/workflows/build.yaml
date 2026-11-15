@@ -56,7 +56,7 @@ jobs:
           GOOS=windows CGO_ENABLED=0 go vet ./...
 
       # IDEAL_DATA_DIR keeps any test that forgets to set its own data folder
-      # away from the checkout, whose config.json would otherwise be picked up.
+      # away from the checkout.
       - name: Test
         run: |
           export IDEAL_DATA_DIR="$(mktemp -d)"
@@ -137,7 +137,9 @@ jobs:
         run: |
           mkdir -p "release-${{ matrix.release_name }}"
           cp "${{ matrix.artifact_name }}" "release-${{ matrix.release_name }}/${{ matrix.exe_name }}"
-          cp config.json "release-${{ matrix.release_name }}/"
+          # No config.json: Ideal creates one on first start. A file in the
+          # bundle would overwrite an install's own when a release is extracted
+          # over it.
           cp README.md "release-${{ matrix.release_name }}/"
 
       - name: Upload Artifact

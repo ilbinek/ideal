@@ -20,6 +20,9 @@ web/dist/
 # Task runner cache
 .task/
 
+# Created on first start; holds this install's port
+/config.json
+
 # Database
 *.db
 *.db-shm
