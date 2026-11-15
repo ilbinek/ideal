@@ -133,6 +133,17 @@ export const api = {
       body: JSON.stringify({ password }),
     }),
   logout: () => request<{ ok: boolean }>("/api/logout", { method: "POST" }),
+  /** First-run setup: sets the admin password of a new install and signs in. */
+  setup: (password: string) =>
+    request<{ ok: boolean }>("/api/setup", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+  changePassword: (current: string, next: string) =>
+    request<{ ok: boolean }>("/api/account/password", {
+      method: "POST",
+      body: JSON.stringify({ current, new: next }),
+    }),
 
   // Users
   getUsers: () => request<AppUser[]>("/api/users"),

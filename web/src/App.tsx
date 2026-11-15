@@ -17,6 +17,7 @@ import { Login } from "@/pages/Login";
 import { Dashboard } from "@/pages/Dashboard";
 import { Modsets } from "@/pages/Modsets";
 import { Problems } from "@/pages/Problems";
+import { Setup } from "@/pages/Setup";
 import { SystemLog } from "@/pages/SystemLog";
 import { Mods } from "@/pages/Mods";
 import { ModDetail } from "@/pages/ModDetail";
@@ -55,7 +56,9 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   });
 
   if (isLoading || !isFetched) return <FullScreenSpinner />;
-  if (!data?.authenticated) return <Navigate to="/login" replace />;
+  if (!data?.authenticated) {
+    return <Navigate to={data?.setupRequired ? "/setup" : "/login"} replace />;
+  }
   return <>{children}</>;
 }
 
@@ -81,6 +84,7 @@ const router = createBrowserRouter(
   createRoutesFromElements(
     <>
       <Route path="/login" element={<Login />} />
+      <Route path="/setup" element={<Setup />} />
       <Route
         element={
           <RequireAuth>

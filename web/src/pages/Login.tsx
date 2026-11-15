@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Package } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
@@ -42,6 +42,9 @@ export function Login() {
       </div>
     );
   }
+
+  // A new install has no password to sign in with yet.
+  if (session.data?.setupRequired) return <Navigate to="/setup" replace />;
 
   const steamErrorMessage =
     steamError === "steam_cancelled"

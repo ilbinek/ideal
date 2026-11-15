@@ -113,6 +113,8 @@ export interface Session {
   authenticated: boolean;
   /** False until a full admin has set the site address in Settings. */
   steamLoginEnabled?: boolean;
+  /** True on a new install, until its admin password has been set on the setup page. */
+  setupRequired?: boolean;
   subjectType?: "password_admin" | "user";
   user?: SessionUser;
   permissions?: SessionPermissions;

@@ -18,6 +18,8 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { SteamLogin } from "@/components/SteamLogin";
 import { PageHeader } from "@/components/PageHeader";
+import { QueryError } from "@/components/QueryError";
+import { AdminPasswordCard } from "@/components/AdminPasswordCard";
 import { AutomationSettingsCard } from "@/components/AutomationSettingsCard";
 import { MonitorSettingsCard } from "@/components/MonitorSettingsCard";
 import { SiteAddressCard } from "@/components/SiteAddressCard";
@@ -28,6 +30,7 @@ export function SettingsPage() {
     <div className="flex flex-col gap-6">
       <SettingsForm />
       {/* Outside the form: it saves on its own, so Enter here can't submit the rest. */}
+      <AdminPasswordCard />
       <SiteAddressCard />
       <AutomationSettingsCard />
       <MonitorSettingsCard />
@@ -56,7 +59,12 @@ export function SettingsPage() {
 function SettingsForm() {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const { data } = useQuery({ queryKey: ["settings"], queryFn: () => api.getSettings() });
+  const settings = useQuery({ queryKey: ["settings"], queryFn: () => api.getSettings() });
+  const { data } = settings;
+  // The form is shown, and can be saved, only once it holds the saved settings.
+  // Saving sends every field, so a form still on its defaults would overwrite
+  // the API key, the webhook and the rest with them.
+  const [seeded, setSeeded] = useState(false);
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -82,6 +90,7 @@ function SettingsForm() {
       setDiscordWebhookUrl(data.discordWebhookUrl || "");
       setAutoDownloadUpdates(!!data.autoDownloadUpdates);
       setUseDocker(!!data.useDocker);
+      setSeeded(true);
     }
   }, [data]);
 
@@ -112,6 +121,27 @@ function SettingsForm() {
   const isGoSteam = downloader === "gosteam";
   const dockerSupported = data?.platform === "linux";
   const dockerToggleEnabled = dockerSupported && !!data?.dockerAvailable;
+
+  if (!seeded) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader
+          title="Settings"
+          description="Steam credentials drive downloads; the API key powers update checks."
+        />
+        {settings.isError ? (
+          <QueryError
+            what="the settings"
+            error={settings.error}
+            onRetry={() => settings.refetch()}
+            retrying={settings.isFetching}
+          />
+        ) : (
+          <Loader2 className="size-5 animate-spin text-muted-foreground" />
+        )}
+      </div>
+    );
+  }
 
   return (
     <form
