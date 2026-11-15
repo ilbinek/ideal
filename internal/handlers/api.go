@@ -19,7 +19,6 @@ import (
 	"arma3modmanager/internal/contentver"
 	"arma3modmanager/internal/database"
 	"arma3modmanager/internal/depot"
-	"arma3modmanager/internal/parser"
 	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/queue"
 	"arma3modmanager/internal/server"
@@ -330,43 +329,6 @@ func GetModsetsHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, modsets)
 }
 
-func UploadModsetAPIHandler(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseMultipartForm(10 << 20); err != nil { // 10 MB max
-		writeError(w, http.StatusBadRequest, "failed to parse form")
-		return
-	}
-
-	file, _, err := r.FormFile("modset")
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to read file")
-		return
-	}
-	defer file.Close()
-
-	modsetName, mods, err := parser.ParseModsetHTML(file)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to parse modset HTML: "+err.Error())
-		return
-	}
-
-	modsetID, err := database.CreateModset(modsetName)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create modset: "+err.Error())
-		return
-	}
-
-	for _, mod := range mods {
-		if err := database.AddMod(int(modsetID), mod.WorkshopID, mod.Name); err != nil {
-			log.Printf("Failed to add mod %s: %v", mod.Name, err)
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"modsetId": modsetID,
-		"name":     modsetName,
-		"count":    len(mods),
-	})
-}
 
 func GetExclusiveModsHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
@@ -545,6 +507,14 @@ func AddModAPIHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "workshop id required")
 		return
 	}
+	// The id becomes a folder name and a tool argument: digits only, and
+	// stored in one form so the same item cannot be added twice.
+	canonical, ok := workshop.CanonicalID(body.WorkshopID)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "a Workshop id is a number, like 450814997")
+		return
+	}
+	body.WorkshopID = canonical
 
 	config, err := database.GetConfig()
 	if err != nil || config == nil {
@@ -560,6 +530,10 @@ func AddModAPIHandler(w http.ResponseWriter, r *http.Request) {
 
 	if body.ModsetID != nil {
 		if err := database.AddMod(*body.ModsetID, body.WorkshopID, modName); err != nil {
+			if errors.Is(err, database.ErrModsetNotFound) {
+				writeError(w, http.StatusNotFound, "modset not found")
+				return
+			}
 			writeError(w, http.StatusInternalServerError, "failed to add mod")
 			return
 		}

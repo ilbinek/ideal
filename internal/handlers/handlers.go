@@ -74,7 +74,10 @@ func APIHandler() http.Handler {
 	// Modsets — read for server admins (pickers); write for mods role
 	mux.HandleFunc("GET /api/modsets", apiModsRead(GetModsetsHandler))
 	mux.HandleFunc("GET /api/modsets/{id}/exclusive-mods", apiModsRead(GetExclusiveModsHandler))
-	mux.HandleFunc("POST /api/modsets/upload", apiMods(UploadModsetAPIHandler))
+	mux.HandleFunc("POST /api/modsets/import", apiMods(ImportModsetHandler))
+	mux.HandleFunc("POST /api/modsets/{id}/import", apiMods(ImportModsetHandler))
+	// The route's first name; it imports without a preview and without downloading.
+	mux.HandleFunc("POST /api/modsets/upload", apiMods(ImportModsetHandler))
 	mux.HandleFunc("PUT /api/modsets/{id}", apiMods(UpdateModsetAPIHandler))
 	mux.HandleFunc("DELETE /api/modsets/{id}", apiMods(DeleteModsetAPIHandler))
 	mux.HandleFunc("DELETE /api/modsets/{id}/mods/{modId}", apiMods(RemoveModFromModsetAPIHandler))
@@ -83,6 +86,7 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("GET /api/mods", apiModsRead(GetModsHandler))
 	mux.HandleFunc("GET /api/mods/{id}", apiModsRead(GetModHandler))
 	mux.HandleFunc("POST /api/mods", apiMods(AddModAPIHandler))
+	mux.HandleFunc("POST /api/mods/bulk", apiMods(BulkAddModsHandler))
 	mux.HandleFunc("POST /api/mods/bulk-delete", apiMods(BulkDeleteModsHandler))
 	mux.HandleFunc("DELETE /api/mods/{id}", apiMods(DeleteModAPIHandler))
 	mux.HandleFunc("POST /api/mods/check-updates", apiMods(CheckUpdatesAPIHandler))

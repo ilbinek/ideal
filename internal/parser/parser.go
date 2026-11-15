@@ -1,11 +1,16 @@
+// Package parser reads the preset files the Arma 3 Launcher exports.
 package parser
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
 
 	"golang.org/x/net/html"
+
+	"arma3modmanager/internal/workshop"
 )
 
 type ModInfo struct {
@@ -13,116 +18,120 @@ type ModInfo struct {
 	Name       string
 }
 
-// ParseModsetHTML parses an Arma 3 launcher modset HTML file
-func ParseModsetHTML(reader io.Reader) (string, []ModInfo, error) {
-	doc, err := html.Parse(reader)
-	if err != nil {
-		return "", nil, err
-	}
-
-	var modsetName string
-	var mods []ModInfo
-
-	// Find modset name from <meta name="arma:PresetName" content="...">
-	var findMeta func(*html.Node)
-	findMeta = func(n *html.Node) {
-		if n.Type == html.ElementNode && n.Data == "meta" {
-			var name, content string
-			for _, attr := range n.Attr {
-				if attr.Key == "name" {
-					name = attr.Val
-				}
-				if attr.Key == "content" {
-					content = attr.Val
-				}
-			}
-			if name == "arma:PresetName" {
-				modsetName = content
-			}
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			findMeta(c)
-		}
-	}
-	findMeta(doc)
-
-	// Find all mod entries
-	var findMods func(*html.Node)
-	findMods = func(n *html.Node) {
-		if n.Type == html.ElementNode && n.Data == "tr" {
-			// Check if this is a ModContainer
-			for _, attr := range n.Attr {
-				if attr.Key == "data-type" && attr.Val == "ModContainer" {
-					mod := parseModRow(n)
-					if mod.WorkshopID != "" {
-						mods = append(mods, mod)
-					}
-					break
-				}
-			}
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			findMods(c)
-		}
-	}
-	findMods(doc)
-
-	return modsetName, mods, nil
+// Preset is what a launcher preset file says.
+type Preset struct {
+	// Name is the preset's own name; empty when the file does not carry one.
+	Name string
+	// Mods are its Workshop mods, each once, in the file's order.
+	Mods []ModInfo
+	// Local counts entries without a Workshop link: mods the launcher loaded
+	// from a folder on the exporting PC. They cannot be imported.
+	Local int
 }
 
-func parseModRow(n *html.Node) ModInfo {
-	var mod ModInfo
+// MaxPresetMods bounds how many mods one preset may list.
+const MaxPresetMods = 2000
 
-	// Find td elements
-	var findTDs func(*html.Node)
-	findTDs = func(node *html.Node) {
-		if node.Type == html.ElementNode && node.Data == "td" {
-			// Check for DisplayName
-			for _, attr := range node.Attr {
-				if attr.Key == "data-type" && attr.Val == "DisplayName" {
-					mod.Name = getTextContent(node)
-					break
-				}
-			}
+// maxTokenBytes bounds one tag or text run. A preset row is a few hundred
+// bytes; this only keeps a file that is one endless tag from being buffered.
+const maxTokenBytes = 256 << 10
 
-			// Look for link with workshop ID
-			var findLink func(*html.Node)
-			findLink = func(linkNode *html.Node) {
-				if linkNode.Type == html.ElementNode && linkNode.Data == "a" {
-					for _, attr := range linkNode.Attr {
-						if attr.Key == "href" && strings.Contains(attr.Val, "steamcommunity.com/sharedfiles/filedetails/?id=") {
-							// Extract workshop ID from URL
-							re := regexp.MustCompile(`id=(\d+)`)
-							matches := re.FindStringSubmatch(attr.Val)
-							if len(matches) > 1 {
-								mod.WorkshopID = matches[1]
-							}
-							break
-						}
-					}
-				}
-				for c := linkNode.FirstChild; c != nil; c = c.NextSibling {
-					findLink(c)
-				}
-			}
-			findLink(node)
-		}
-		for c := node.FirstChild; c != nil; c = c.NextSibling {
-			findTDs(c)
+var workshopLinkID = regexp.MustCompile(`[?&]id=(\d+)`)
+
+func attr(t html.Token, key string) string {
+	for _, a := range t.Attr {
+		if a.Key == key {
+			return a.Val
 		}
 	}
-	findTDs(n)
-
-	return mod
+	return ""
 }
 
-func getTextContent(n *html.Node) string {
-	if n.Type == html.TextNode {
-		return strings.TrimSpace(n.Data)
+// ParsePreset reads an Arma 3 Launcher preset.
+//
+// It walks the file's tags one after the other and never builds a document
+// tree, so its work and memory grow with the file's size and with nothing
+// else: no nesting depth to recurse into, no subtree searched twice.
+func ParsePreset(reader io.Reader) (*Preset, error) {
+	z := html.NewTokenizer(reader)
+	z.SetMaxBuf(maxTokenBytes)
+
+	preset := &Preset{}
+	seen := make(map[string]bool)
+
+	var row *ModInfo
+	inName := false
+	finishRow := func() {
+		if row == nil {
+			return
+		}
+		row.Name = strings.Join(strings.Fields(row.Name), " ")
+		switch {
+		case row.WorkshopID == "":
+			preset.Local++
+		case !seen[row.WorkshopID]:
+			seen[row.WorkshopID] = true
+			if row.Name == "" {
+				row.Name = "Workshop item " + row.WorkshopID
+			}
+			preset.Mods = append(preset.Mods, *row)
+		}
+		row, inName = nil, false
 	}
-	var text string
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		text += getTextContent(c)
+
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			if err := z.Err(); !errors.Is(err, io.EOF) {
+				return nil, err
+			}
+			finishRow()
+			return preset, nil
+
+		case html.StartTagToken, html.SelfClosingTagToken:
+			t := z.Token()
+			switch t.Data {
+			case "meta":
+				if attr(t, "name") == "arma:PresetName" {
+					preset.Name = strings.TrimSpace(attr(t, "content"))
+				}
+			case "tr":
+				finishRow()
+				if attr(t, "data-type") == "ModContainer" {
+					if len(preset.Mods) >= MaxPresetMods {
+						return nil, fmt.Errorf("the preset lists more than %d mods", MaxPresetMods)
+					}
+					row = &ModInfo{}
+				}
+			case "td":
+				inName = row != nil && attr(t, "data-type") == "DisplayName"
+			case "a":
+				if row == nil || row.WorkshopID != "" {
+					break
+				}
+				href := attr(t, "href")
+				if !strings.Contains(href, "steamcommunity.com/") {
+					break
+				}
+				if m := workshopLinkID.FindStringSubmatch(href); m != nil {
+					if id, ok := workshop.CanonicalID(m[1]); ok {
+						row.WorkshopID = id
+					}
+				}
+			}
+
+		case html.EndTagToken:
+			switch t := z.Token(); t.Data {
+			case "tr":
+				finishRow()
+			case "td":
+				inName = false
+			}
+
+		case html.TextToken:
+			if inName && len(row.Name) < 512 {
+				row.Name += string(z.Text())
+			}
+		}
 	}
-	return strings.TrimSpace(text)
 }

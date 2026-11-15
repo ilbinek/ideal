@@ -280,56 +280,6 @@ func DeleteModset(id int) error {
 	return err
 }
 
-func AddMod(modsetID int, workshopID, name string) error {
-	// First, try to get or create the mod
-	var modID int64
-	err := db.QueryRow("SELECT id FROM mods WHERE workshop_id = ?", workshopID).Scan(&modID)
-
-	if err == sql.ErrNoRows {
-		// Mod doesn't exist, create it
-		result, err := db.Exec(
-			"INSERT INTO mods (workshop_id, name) VALUES (?, ?)",
-			workshopID, name,
-		)
-		if err != nil {
-			return err
-		}
-		modID, err = result.LastInsertId()
-		if err != nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	}
-
-	// Link mod to modset
-	_, err = db.Exec(
-		"INSERT OR IGNORE INTO modset_mods (modset_id, mod_id) VALUES (?, ?)",
-		modsetID, modID,
-	)
-	return err
-}
-
-// CreateMod creates a mod without linking it to any modset
-func CreateMod(workshopID, name string) error {
-	// Check if mod already exists
-	var existingID int64
-	err := db.QueryRow("SELECT id FROM mods WHERE workshop_id = ?", workshopID).Scan(&existingID)
-
-	if err == sql.ErrNoRows {
-		// Mod doesn't exist, create it
-		_, err := db.Exec(
-			"INSERT INTO mods (workshop_id, name) VALUES (?, ?)",
-			workshopID, name,
-		)
-		return err
-	} else if err != nil {
-		return err
-	}
-
-	// Mod already exists, no error
-	return nil
-}
 
 func GetMods(modsetID int) ([]Mod, error) {
 	rows, err := db.Query(`
