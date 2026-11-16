@@ -159,6 +159,9 @@ func APIHandler() http.Handler {
 	mux.HandleFunc("POST /api/servers/{id}/agent/lock", apiServerAdmin(AgentLockHandler))
 	mux.HandleFunc("POST /api/servers/{id}/agent/unlock", apiServerAdmin(AgentUnlockHandler))
 	mux.HandleFunc("POST /api/servers/{id}/agent/mission", apiServerAdmin(AgentMissionHandler))
+	// Running code on a server is for full admins: it can do there whatever
+	// a script can, which is more than any other route gives a server's admin.
+	mux.HandleFunc("POST /api/servers/{id}/agent/sqf", apiFullAdmin(AgentSQFHandler))
 	mux.HandleFunc("POST /api/servers/{id}/admin-password/generate", apiServerAdmin(GenerateAdminPasswordHandler))
 
 	// Server mods

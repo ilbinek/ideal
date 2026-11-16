@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,6 +22,8 @@ type agentCommander interface {
 	Lock(serverID int) error
 	Unlock(serverID int) error
 	Mission(serverID int, action, name string) error
+	CanCommand(serverID int) error
+	RunSQF(serverID int, code string) (agent.SQFResult, error)
 }
 
 // agentCommands is the hub; tests replace it.
@@ -199,4 +203,60 @@ func AgentMissionHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	recordRequest(id, database.EventMissionControl, r, detail)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// firstLine is the beginning of some code, for the one line a History entry
+// shows of it.
+func firstLine(code string) string {
+	for _, line := range strings.Split(code, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			if runes := []rune(line); len(runes) > 120 {
+				return string(runes[:120]) + "…"
+			}
+			return line
+		}
+	}
+	return ""
+}
+
+// AgentSQFHandler runs code on a server, in the running mission, and returns
+// what it came to. For full admins.
+//
+// The run is written into the server's History before the code is sent, with
+// who ran it and the code itself: code that takes the server down must not
+// take the record of itself with it. If it cannot be recorded, it is not run.
+func AgentSQFHandler(w http.ResponseWriter, r *http.Request) {
+	id, ok := agentServerID(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	if !decodeSmallJSON(w, r, &body) {
+		return
+	}
+	code, err := agent.CleanSQF(body.Code)
+	if err != nil {
+		writeAgentError(w, err)
+		return
+	}
+	// A server that cannot take the code now is told so without an entry
+	// for something that never ran.
+	if err := agentCommands.CanCommand(id); err != nil {
+		writeAgentError(w, err)
+		return
+	}
+	data, _ := json.Marshal(map[string]string{"code": code})
+	if err := database.AddServerEventData(id, database.EventSQFRun, string(requestActor(r)), firstLine(code), string(data)); err != nil {
+		log.Printf("[SERVER] recording a console run for server %d: %v", id, err)
+		writeError(w, http.StatusInternalServerError, "The code was not run, because the run could not be written into the server's History.")
+		return
+	}
+	result, err := agentCommands.RunSQF(id, code)
+	if err != nil {
+		writeAgentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }

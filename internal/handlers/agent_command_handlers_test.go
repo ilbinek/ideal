@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -16,6 +17,8 @@ import (
 type fakeCommander struct {
 	err   error
 	calls []string
+	// cannot is what CanCommand answers.
+	cannot error
 }
 
 func (f *fakeCommander) note(s string) error { f.calls = append(f.calls, s); return f.err }
@@ -31,6 +34,10 @@ func (f *fakeCommander) Lock(int) error   { return f.note("lock") }
 func (f *fakeCommander) Unlock(int) error { return f.note("unlock") }
 func (f *fakeCommander) Mission(_ int, action, name string) error {
 	return f.note("mission " + action + " " + name)
+}
+func (f *fakeCommander) CanCommand(int) error { return f.cannot }
+func (f *fakeCommander) RunSQF(_ int, code string) (agent.SQFResult, error) {
+	return agent.SQFResult{Text: "42"}, f.note("sqf " + code)
 }
 
 func useFakeCommander(t *testing.T) *fakeCommander {
@@ -169,5 +176,85 @@ func TestAgentCommandFailuresSayWhyAndLeaveNoTrace(t *testing.T) {
 	}
 	if rec := callAs(t, admin, AgentSayHandler, http.MethodPost, id, `{"message":"hello"}`); rec.Code != http.StatusConflict {
 		t.Errorf("a message to a server that is not running: status %d", rec.Code)
+	}
+}
+
+func TestConsoleRunIsRecordedBeforeItIsSent(t *testing.T) {
+	id := newAutomationServer(t)
+	f := useFakeCommander(t)
+	admin := fullAdmin()
+	callAs(t, admin, AgentLockHandler, http.MethodPost, id, "")
+	marker := lastEvent(t, id).ID
+
+	// What is not code, and a server that cannot take any, leave no entry.
+	for _, bad := range []string{`{}`, `{"code":"  "}`, `nope`} {
+		if rec := callAs(t, admin, AgentSQFHandler, http.MethodPost, id, bad); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d", bad, rec.Code)
+		}
+	}
+	f.cannot = agent.ErrNoMission
+	if rec := callAs(t, admin, AgentSQFHandler, http.MethodPost, id, `{"code":"1+1"}`); rec.Code != http.StatusConflict {
+		t.Errorf("between missions: status %d", rec.Code)
+	}
+	if e := lastEvent(t, id); e.ID != marker {
+		t.Fatalf("a run that never started is in the history: %+v", e)
+	}
+	if n := len(f.calls); f.calls[n-1] != "lock" {
+		t.Fatalf("refused code reached the add-on: %v", f.calls)
+	}
+
+	// A run: the answer, and the entry with who ran what.
+	f.cannot = nil
+	code := "\n  // count them\r\ncount allPlayers"
+	body, _ := json.Marshal(map[string]string{"code": code})
+	rec := callAs(t, admin, AgentSQFHandler, http.MethodPost, id, string(body))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	if res := decode[agent.SQFResult](t, rec); res.Text != "42" {
+		t.Errorf("result: %+v", res)
+	}
+	e := lastEvent(t, id)
+	var data struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal([]byte(e.Data), &data)
+	if e.Kind != database.EventSQFRun || e.Actor == "" || e.Detail != "// count them" || data.Code != "\n  // count them\ncount allPlayers" {
+		t.Errorf("the run in the history: %+v", e)
+	}
+
+	// A run that fails, as one that took the server down would, is on
+	// record all the same.
+	f.err = agent.ErrTimeout
+	rec = callAs(t, admin, AgentSQFHandler, http.MethodPost, id, `{"code":"while {true} do {}"}`)
+	if rec.Code != http.StatusGatewayTimeout {
+		t.Errorf("a run without an answer: status %d", rec.Code)
+	}
+	if e := lastEvent(t, id); e.Kind != database.EventSQFRun || e.Detail != "while {true} do {}" {
+		t.Errorf("the failed run in the history: %+v", e)
+	}
+}
+
+func TestConsoleIsForFullAdminsOnly(t *testing.T) {
+	id := newAutomationServer(t)
+	f := useFakeCommander(t)
+	path := "/api/servers/" + itoa(int64(id)) + "/agent/sqf"
+	const body = `{"code":"1+1"}`
+
+	// An admin of this very server may kick and ban on it, but not run code.
+	rec := apiCall(t, http.MethodPost, path, body, sessionCookie(t, "76561198000000001", false, []int{id}))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("a server's admin got status %d from the console (%s)", rec.Code, rec.Body)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("code from a server's admin reached the add-on: %v", f.calls)
+	}
+	if rec := apiCall(t, http.MethodPost, path, body, nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("without a session: status %d", rec.Code)
+	}
+
+	rec = apiCall(t, http.MethodPost, path, body, sessionCookie(t, "76561198000000002", true, nil))
+	if rec.Code != http.StatusOK || len(f.calls) != 1 {
+		t.Fatalf("a full admin: status %d (%s), calls %v", rec.Code, rec.Body, f.calls)
 	}
 }

@@ -51,6 +51,9 @@ const (
 	EventServerLocked   = "server_locked"
 	EventServerUnlocked = "server_unlocked"
 	EventMissionControl = "mission_control"
+	// A full admin ran code on the server from Ideal's console. The entry's
+	// data carries the code.
+	EventSQFRun = "sqf_run"
 )
 
 // A server's history is capped per class of entry, so that the many small
@@ -74,6 +77,7 @@ var activityEvents = map[string]bool{
 	EventServerLocked:   true,
 	EventServerUnlocked: true,
 	EventMissionControl: true,
+	EventSQFRun:         true,
 }
 
 func eventClass(kind string) (class string, keep int) {
