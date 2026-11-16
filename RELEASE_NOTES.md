@@ -1,6 +1,6 @@
 # Release notes
 
-## Next release (after v1.0.7)
+## v1.1.0 (after v1.0.7)
 
 This release is about the admin's daily work: finding out what went wrong, seeing and talking to a running server, and fewer clicks for mods.
 
