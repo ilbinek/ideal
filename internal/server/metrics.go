@@ -52,11 +52,25 @@ type hostContext struct {
 	NetSentBps       float64
 }
 
-var (
-	metricsMu  sync.Mutex
-	cpuCache   = map[int]cpuSample{}
-	activePIDs = map[int]struct{}{} // PIDs seen in the last Snapshot pass
+// ProcSampler measures processes. A process's CPU use is what it used between
+// two samples by the same sampler, so everything that reads at a rhythm of its
+// own needs a sampler of its own: two readers sharing one would each see only
+// the time since the other last looked.
+type ProcSampler struct {
+	mu    sync.Mutex
+	cache map[int]cpuSample
+	seen  map[int]struct{} // PIDs sampled since the last Prune
+}
 
+// NewProcSampler returns a sampler that has seen no process yet.
+func NewProcSampler() *ProcSampler {
+	return &ProcSampler{cache: map[int]cpuSample{}, seen: map[int]struct{}{}}
+}
+
+// liveSampler feeds the status snapshots.
+var liveSampler = NewProcSampler()
+
+var (
 	cachedCPUCount atomic.Int32
 
 	netMu         sync.Mutex
@@ -171,24 +185,28 @@ func sampleHostContext() hostContext {
 // sampleProcess returns live CPU/memory/thread stats for pid.
 // CPU% is the interval usage since the previous sample for this PID
 // (0 on the first sample). Host fields are filled by attachHostContext.
-func sampleProcess(pid int) *ProcessMetrics {
+func sampleProcess(pid int) *ProcessMetrics { return liveSampler.Sample(pid) }
+
+// Sample returns live CPU, memory and thread figures for pid, or nil when the
+// process cannot be read. CPU is 0 the first time a process is sampled.
+func (s *ProcSampler) Sample(pid int) *ProcessMetrics {
 	if pid <= 0 {
 		return nil
 	}
 
-	metricsMu.Lock()
-	activePIDs[pid] = struct{}{}
-	metricsMu.Unlock()
+	s.mu.Lock()
+	s.seen[pid] = struct{}{}
+	s.mu.Unlock()
 
 	p, err := process.NewProcess(int32(pid))
 	if err != nil {
-		dropCPUCache(pid)
+		s.drop(pid)
 		return nil
 	}
 
 	memInfo, err := p.MemoryInfo()
 	if err != nil || memInfo == nil {
-		dropCPUCache(pid)
+		s.drop(pid)
 		return nil
 	}
 
@@ -198,8 +216,8 @@ func sampleProcess(pid int) *ProcessMetrics {
 	times, err := p.Times()
 	cpuPct := 0.0
 	if err == nil && times != nil {
-		metricsMu.Lock()
-		prev, ok := cpuCache[pid]
+		s.mu.Lock()
+		prev, ok := s.cache[pid]
 		if ok {
 			wall := now.Sub(prev.at).Seconds()
 			if wall > 0 {
@@ -210,8 +228,8 @@ func sampleProcess(pid int) *ProcessMetrics {
 				cpuPct = (delta / wall) * 100
 			}
 		}
-		cpuCache[pid] = cpuSample{times: *times, at: now}
-		metricsMu.Unlock()
+		s.cache[pid] = cpuSample{times: *times, at: now}
+		s.mu.Unlock()
 	}
 
 	return &ProcessMetrics{
@@ -233,20 +251,36 @@ func attachHostContext(m *ProcessMetrics, h hostContext) {
 	m.NetSentBytesPerSec = h.NetSentBps
 }
 
-func dropCPUCache(pid int) {
-	metricsMu.Lock()
-	delete(cpuCache, pid)
-	metricsMu.Unlock()
+func (s *ProcSampler) drop(pid int) {
+	s.mu.Lock()
+	delete(s.cache, pid)
+	s.mu.Unlock()
+}
+
+// Prune forgets the processes that were not sampled since the last Prune.
+func (s *ProcSampler) Prune() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for pid := range s.cache {
+		if _, ok := s.seen[pid]; !ok {
+			delete(s.cache, pid)
+		}
+	}
+	s.seen = map[int]struct{}{}
 }
 
 // pruneMetricsCache removes CPU samples for PIDs not seen in the last Snapshot.
-func pruneMetricsCache() {
-	metricsMu.Lock()
-	defer metricsMu.Unlock()
-	for pid := range cpuCache {
-		if _, ok := activePIDs[pid]; !ok {
-			delete(cpuCache, pid)
+func pruneMetricsCache() { liveSampler.Prune() }
+
+// RunningPIDs returns the process id of every running server, by server id.
+func (m *Manager) RunningPIDs() map[int]int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[int]int, len(m.instances))
+	for id, inst := range m.instances {
+		if inst.state == instRunning && inst.pid > 0 {
+			out[id] = inst.pid
 		}
 	}
-	activePIDs = map[int]struct{}{}
+	return out
 }
