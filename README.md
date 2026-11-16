@@ -18,7 +18,7 @@ The frontend was built quickly for functionality over polish. Contributions that
 - **Servers** — create instances, assign mods, edit config/profiles, upload missions, start/stop/restart, live logs
 - **Automation** — start servers when Ideal launches, restart them after unexpected exits, and restart them on a schedule with player warnings
 - **Problems** — one inbox for what went wrong (failed downloads and installs, servers that would not start or exited, an expired Steam login, low disk space), also sent to Discord
-- **Server add-on** — an add-on of Ideal's own, loaded on the server only: who is connected, the mission and the server's frame rate, a warning when the game loop freezes, and from the web UI messages to the players, kick, ban, lock and mission changes
+- **Server add-on** — an add-on of Ideal's own, loaded on the server only: who is connected, the mission and the server's frame rate, a warning when the game loop freezes, and from the web UI messages to the players, kick, ban, lock, mission changes, a log of who was on when, and for full admins a console that runs SQF on the server
 - **Docker isolation (Linux)** — optional global setting to run each server in a local Docker container with host networking and Docker-enforced CPU/RAM limits
 - **Mods** — download from Steam Workshop (built-in gosteam, DepotDownloader, or SteamCMD), update checks, download queue
 - **Modsets** — import Arma 3 Launcher HTML presets, and re-import them with a preview of what changed
@@ -277,7 +277,7 @@ Each server's **Automation** tab has three independent settings. Server admins c
 
 **Stopping a server on purpose keeps it off**, including across Ideal restarts, until someone starts it again. The same goes for a server Ideal gave up on.
 
-Automatic starts use the newest downloaded mods and branch files, just like a manual restart, and the server's **History** notes when that changed anything. History also records starts, stops, exits and skipped restarts, and what people did with the running server (messages, kicks, bans, mission changes). It keeps the last 500 entries about the server itself and, apart from those, the last 1000 about such activity, so that a busy day of messages cannot push the last crash out of it. Unexpected exits, giving up and failed starts also land on the [Problems](#problems) page, and in Discord if a webhook is set.
+Automatic starts use the newest downloaded mods and branch files, just like a manual restart, and the server's **History** notes when that changed anything. History also records starts, stops, exits and skipped restarts, and what people did with the running server (messages, kicks, bans, mission changes, code run from the console). It keeps the last 500 entries about the server itself and, apart from those, the last 1000 about such activity, so that a busy day of messages cannot push the last crash out of it. Unexpected exits, giving up and failed starts also land on the [Problems](#problems) page, and in Discord if a webhook is set.
 
 **When a server exits unexpectedly**, its History entry and its problem carry **Crash details**: how the process ended (the exit code, or on Linux the signal that killed it, put into words where Ideal knows the meaning), how long it had been up, the names of crash dump files (`.mdmp`, `.bidmp`, `core`) written during that run, and the last 40 lines of its log. The Discord notice has the reason and as many of the last lines as fit. For a server that Ideal picked back up after its own restart, the exit code is not known, because only the program that started a process can read it.
 
@@ -308,6 +308,16 @@ Ideal loads a small add-on of its own into the servers it starts. It is a server
 - **restart the mission**, go back to the role or mission selection, or **load another mission** from the server's `mpmissions` folder, on the add-on card. A mission whose file name has a space in it cannot be loaded this way.
 
 Every one of these is recorded in the server's History with who did it. They are the game's server commands (`#kick`, `#exec ban`, `#lock`, `#restart`, `#mission`…), given with the server's `serverCommandPassword`. The add-on fetches what Ideal asks from inside the running mission, once a second, so none of this is available between missions or on a frozen server. If the server answers that it did not accept a command, its `serverCommandPassword` was changed in `server.cfg` after it started: restart it.
+
+**The console.** A full admin also has a **Console** tab on the server's page: it runs SQF on the server, inside the running mission, and shows what the code returns. A server's own admins do not see it, and the route refuses them.
+
+- Every run is written into the server's History **before** it is sent, with who ran it and the whole code, so code that takes the server down is still on record.
+- The code runs on the server only, in one go inside a frame of the game. It cannot wait: `sleep` and `waitUntil` need `[] spawn { … }` around them, and a long loop stalls the server for as long as it runs.
+- `//` comments are not understood by the game in code handed to it this way.
+- The value of the last statement comes back as text, up to 8,000 characters; Ideal waits 10 seconds for it. Code that returns nothing shows *No value came back*. So does a script error, which the game writes to the server's RPT (Logs tab) and nowhere a script could catch it.
+- Up to 16 KB of code per run.
+
+This is as much power over the server as uploading a mission gives, in a quicker form. Give the full-admin role accordingly.
 
 **The player log.** Each server's Players tab also has a log of who was on that server and when: name, Steam ID, when they joined, how long they stayed, the mission that ran when they joined, and how the stay ended (left, kicked, banned, the server stopped). It can be searched by a part of a name or the start of a Steam ID. *Not seen leaving* means Ideal was not running, or the add-on was not connected, when they went; the time is then when Ideal noticed. The log is written from what the add-on reports, so it starts with the add-on and has gaps where it was switched off.
 
@@ -487,7 +497,7 @@ Both need a C compiler, as the SQLite driver already does. A build of Ideal made
 
 `cmd/fakearma` builds a small program that takes the dedicated server's arguments, holds the game port and writes an RPT file, so that starting, stopping, restarting and crashing a server can be tried on a machine without Arma 3. Copy it into a branch's folder under the server binary's name (`arma3server_x64.exe` or `arma3server_x64`) and Ideal starts it like the real thing. A file `fakearma.ctl` in its profiles folder steers it: `exit 3`, `crash`, `log some text`. It is not part of a release.
 
-When Ideal has put its add-on into the server folder, the stand-in also plays the add-on's part, through the same code the real library is built from: it reports a mission, a frame rate and players, and answers Ideal's commands. More verbs steer that: `players 5`, `endmission`, `mission name.Altis`, `freeze` (the game loop goes quiet while the process stays) and `thaw`. It writes messages to the players into its RPT and obeys the server commands Ideal sends (`#kick`, `#exec ban` into a `ban.txt` of its own, `#lock`, `#unlock`, `#restart`, `#missions`, `#mission`, `#shutdown`), given the `serverCommandPassword` of its config. This exercises Ideal's side and the library, not the add-on's scripts, which only the game can run.
+When Ideal has put its add-on into the server folder, the stand-in also plays the add-on's part, through the same code the real library is built from: it reports a mission, a frame rate and players, and answers Ideal's commands. More verbs steer that: `players 5`, `endmission`, `mission name.Altis`, `freeze` (the game loop goes quiet while the process stays) and `thaw`. It writes messages to the players into its RPT and obeys the server commands Ideal sends (`#kick`, `#exec ban` into a `ban.txt` of its own, `#lock`, `#unlock`, `#restart`, `#missions`, `#mission`, `#shutdown`), given the `serverCommandPassword` of its config. Code from the console is not run: it comes back as a string, and `nil` comes back as no value. This exercises Ideal's side and the library, not the add-on's scripts, which only the game can run.
 
 ### Production-like local run
 
