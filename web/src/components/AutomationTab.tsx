@@ -57,6 +57,7 @@ const eventLabels: Record<string, string> = {
   server_locked: "Server locked",
   server_unlocked: "Server unlocked",
   mission_control: "Mission",
+  sqf_run: "Code run from the console",
   planned_skipped: "Planned restart skipped",
   planned_missed: "Planned restart missed",
   warning_sent: "Warning sent to players",
@@ -65,6 +66,25 @@ const eventLabels: Record<string, string> = {
   identity_unknown: "Process could not be verified",
   port_held: "Game port in use",
 };
+
+/** The code of a console run, shown on demand: the entry's line is only its first line. */
+function RunCode({ data }: { data?: string }) {
+  let code = "";
+  try {
+    code = data ? (JSON.parse(data).code ?? "") : "";
+  } catch {
+    // An entry whose data cannot be read shows its one line and no more.
+  }
+  if (!code) return null;
+  return (
+    <details className="basis-full text-xs">
+      <summary className="cursor-pointer text-muted-foreground">Show the code</summary>
+      <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-muted/40 p-2 font-mono whitespace-pre-wrap">
+        {code}
+      </pre>
+    </details>
+  );
+}
 
 const problemEvents = new Set([
   "start_failed",
@@ -142,6 +162,7 @@ function EventHistory({ serverId }: { serverId: number }) {
                 {e.kind === "exited" && (
                   <ExitSummaryDetails data={e.data} className="basis-full" />
                 )}
+                {e.kind === "sqf_run" && <RunCode data={e.data} />}
               </li>
             ))}
           </ul>

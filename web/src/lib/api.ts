@@ -34,6 +34,7 @@ import type {
   ServerAgentInfo,
   ConnectedPlayer,
   PlayerLogPage,
+  SqfResult,
   ServerDiskUsage,
   ServerMod,
   ServerStatusSnapshot,
@@ -513,6 +514,12 @@ export const api = {
     request<{ ok: boolean }>(`/api/servers/${id}/agent/mission`, {
       method: "POST",
       body: JSON.stringify({ action, mission }),
+    }),
+  /** Runs SQF on the server, in the running mission. Full admins only. */
+  agentSqf: (id: number, code: string) =>
+    request<SqfResult>(`/api/servers/${id}/agent/sqf`, {
+      method: "POST",
+      body: JSON.stringify({ code }),
     }),
   /** Replaces the server's admin password with a random one and returns it, once. */
   generateAdminPassword: (id: number) =>

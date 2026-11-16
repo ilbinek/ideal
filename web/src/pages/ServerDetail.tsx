@@ -31,6 +31,7 @@ import { LogsTab } from "./server/LogsTab";
 import { HeadlessTab } from "./server/HeadlessTab";
 import { MissionsTab } from "./server/MissionsTab";
 import { PlayersTab } from "./server/PlayersTab";
+import { ConsoleTab } from "./server/ConsoleTab";
 
 type Tab =
   | "overview"
@@ -41,7 +42,8 @@ type Tab =
   | "logs"
   | "headless"
   | "missions"
-  | "automation";
+  | "automation"
+  | "console";
 
 function DuplicateServerDialog({
   server,
@@ -198,7 +200,7 @@ function AutomationBadges({
   );
 }
 
-const TABS: { id: Tab; label: string }[] = [
+const TABS: { id: Tab; label: string; fullAdminOnly?: boolean }[] = [
   { id: "overview", label: "Overview" },
   { id: "players", label: "Players" },
   { id: "mods", label: "Mods" },
@@ -208,6 +210,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "headless", label: "Headless Clients" },
   { id: "missions", label: "Missions" },
   { id: "automation", label: "Automation" },
+  // Running code on the server: the route refuses everyone else, too.
+  { id: "console", label: "Console", fullAdminOnly: true },
 ];
 
 function parseTab(value: string | null): Tab {
@@ -510,7 +514,7 @@ function ServerPage({ serverId }: { serverId: number }) {
       />
 
       <div className="flex flex-wrap gap-1 border-b border-border">
-        {TABS.map((t) => (
+        {TABS.filter((t) => !t.fullAdminOnly || perms.isFullAdmin).map((t) => (
           <button
             key={t.id}
             type="button"
@@ -540,6 +544,7 @@ function ServerPage({ serverId }: { serverId: number }) {
       )}
       {tab === "missions" && <MissionsTab serverId={serverId} srv={srv} />}
       {tab === "automation" && <AutomationTab serverId={serverId} />}
+      {tab === "console" && perms.isFullAdmin && <ConsoleTab serverId={serverId} live={live} />}
     </div>
   );
 }

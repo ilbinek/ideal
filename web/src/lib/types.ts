@@ -476,6 +476,16 @@ export interface PlayerSession {
   reason: string;
 }
 
+/** What code run from the console came to. */
+export interface SqfResult {
+  /** The returned value, as the game writes it. */
+  text: string;
+  /** The text is only the beginning of the value. */
+  cut: boolean;
+  /** The code returned no value (a script error ends the same way). */
+  nothing: boolean;
+}
+
 export interface PlayerLogPage {
   sessions: PlayerSession[];
   more: boolean;
