@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Clock, Copy, Loader2, Play, RotateCcw, Square, Trash2 } from "lucide-react";
@@ -33,9 +33,14 @@ import { MissionsTab } from "./server/MissionsTab";
 import { PlayersTab } from "./server/PlayersTab";
 import { ConsoleTab } from "./server/ConsoleTab";
 
+// The charts bring a library the other tabs do not need; it is fetched when
+// the tab is first opened.
+const MetricsTab = lazy(() => import("./server/MetricsTab"));
+
 type Tab =
   | "overview"
   | "players"
+  | "metrics"
   | "mods"
   | "keys"
   | "config"
@@ -203,6 +208,7 @@ function AutomationBadges({
 const TABS: { id: Tab; label: string; fullAdminOnly?: boolean }[] = [
   { id: "overview", label: "Overview" },
   { id: "players", label: "Players" },
+  { id: "metrics", label: "History" },
   { id: "mods", label: "Mods" },
   { id: "keys", label: "Keys" },
   { id: "config", label: "Config" },
@@ -535,6 +541,11 @@ function ServerPage({ serverId }: { serverId: number }) {
         <OverviewTab serverId={serverId} srv={srv} isFullAdmin={perms.isFullAdmin} />
       )}
       {tab === "players" && <PlayersTab serverId={serverId} live={live} />}
+      {tab === "metrics" && (
+        <Suspense fallback={<Loader2 className="size-5 animate-spin text-muted-foreground" />}>
+          <MetricsTab serverId={serverId} />
+        </Suspense>
+      )}
       {tab === "mods" && <ModsTab serverId={serverId} isFullAdmin={perms.isFullAdmin} />}
       {tab === "keys" && <KeysTab serverId={serverId} />}
       {tab === "config" && <ConfigTab serverId={serverId} serverStatus={status} />}

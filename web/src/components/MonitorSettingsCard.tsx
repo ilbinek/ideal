@@ -27,6 +27,7 @@ export function MonitorSettingsCard() {
   const [diskReserveGb, setDiskReserveGb] = useState(2);
   const [frozenAfterMin, setFrozenAfterMin] = useState(5);
   const [playerLogDays, setPlayerLogDays] = useState(90);
+  const [metricsDays, setMetricsDays] = useState(7);
 
   useEffect(() => {
     if (data) {
@@ -34,6 +35,7 @@ export function MonitorSettingsCard() {
       setDiskReserveGb(data.diskReserveGb);
       setFrozenAfterMin(Math.max(1, Math.round(data.frozenAfterSec / 60)));
       setPlayerLogDays(data.playerLogDays);
+      setMetricsDays(data.metricsRetentionDays);
     }
   }, [data]);
 
@@ -44,6 +46,7 @@ export function MonitorSettingsCard() {
         diskReserveGb,
         frozenAfterSec: frozenAfterMin * 60,
         playerLogDays,
+        metricsRetentionDays: metricsDays,
       }),
     onSuccess: (saved) => {
       toast.success("Problem checks saved");
@@ -129,6 +132,25 @@ export function MonitorSettingsCard() {
           <p className="text-xs text-muted-foreground">
             Each server's Players tab has a log of who was connected and when, with names and
             Steam IDs. An entry is deleted this many days after the player left.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="monitor-metrics-days">Keep the servers' history for (days)</Label>
+          <Input
+            id="monitor-metrics-days"
+            type="number"
+            min={1}
+            max={365}
+            className="max-w-40"
+            value={metricsDays}
+            onChange={(e) =>
+              setMetricsDays(Math.min(365, Math.max(1, Math.floor(Number(e.target.value) || 1))))
+            }
+          />
+          <p className="text-xs text-muted-foreground">
+            Each server's History tab charts its CPU, memory, frame rate and players. Single
+            measurements are kept for a day, five-minute averages for this long. A server takes
+            a few tens of kilobytes per day of averages.
           </p>
         </div>
         {isError && <p className="text-xs text-destructive">Could not load these settings.</p>}

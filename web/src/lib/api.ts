@@ -35,6 +35,7 @@ import type {
   ConnectedPlayer,
   PlayerLogPage,
   SqfResult,
+  ServerMetrics,
   ServerDiskUsage,
   ServerMod,
   ServerStatusSnapshot,
@@ -472,6 +473,9 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ enabled }),
     }),
+  /** A server's history between two times (unix seconds). */
+  getServerMetrics: (id: number, from: number, to: number) =>
+    request<ServerMetrics>(`/api/servers/${id}/metrics?from=${from}&to=${to}`),
   /** Who is connected to the server right now. */
   getServerPlayers: (id: number) =>
     request<{ players: ConnectedPlayer[] }>(`/api/servers/${id}/players`),

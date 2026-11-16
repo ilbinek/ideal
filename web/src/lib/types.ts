@@ -476,6 +476,39 @@ export interface PlayerSession {
   reason: string;
 }
 
+/** One point of a server's history: a measurement, or the average of five minutes. */
+export interface MetricsPoint {
+  /** Unix seconds. */
+  t: number;
+  /** Percent of one core. */
+  cpu: number;
+  /** Bytes. */
+  mem: number;
+  /** The highest values within an average; absent for a single measurement. */
+  cpuMax?: number;
+  memMax?: number;
+  /** Null when the server add-on did not report it, which is not zero. */
+  fps: number | null;
+  fpsMin: number | null;
+  players: number | null;
+}
+
+/** Something that happened to the server within the time a chart shows. */
+export interface MetricsEvent {
+  t: number;
+  kind: string;
+  detail?: string;
+}
+
+export interface ServerMetrics {
+  from: number;
+  to: number;
+  /** Seconds between points: 15 for single measurements, 300 for averages. */
+  resolution: number;
+  points: MetricsPoint[];
+  events: MetricsEvent[];
+}
+
 /** What code run from the console came to. */
 export interface SqfResult {
   /** The returned value, as the game writes it. */
@@ -631,6 +664,8 @@ export interface MonitorSettings {
   frozenAfterSec: number;
   /** Days the servers' player logs are kept. */
   playerLogDays: number;
+  /** Days the servers' history of CPU, memory, frame rate and players is kept. */
+  metricsRetentionDays: number;
 }
 
 /** The disk that holds Ideal's data, and what the downloaded content takes of it. */
