@@ -426,3 +426,34 @@ func ListServerEvents(serverID, limit int, before int64) ([]ServerEvent, error) 
 	}
 	return events, rows.Err()
 }
+
+// ListServerEventsBetween returns a server's history entries of the given
+// kinds between two times (unix seconds), oldest first, at most limit of them.
+func ListServerEventsBetween(serverID int, from, to int64, kinds []string, limit int) ([]ServerEvent, error) {
+	events := []ServerEvent{}
+	if len(kinds) == 0 {
+		return events, nil
+	}
+	args := []any{serverID, from, to}
+	for _, k := range kinds {
+		args = append(args, k)
+	}
+	args = append(args, limit)
+	rows, err := db.Query(`SELECT id, server_id, at, kind, actor, detail, data FROM server_events
+		WHERE server_id = ? AND at >= ? AND at <= ? AND kind IN (?`+strings.Repeat(",?", len(kinds)-1)+`)
+		ORDER BY id LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e ServerEvent
+		var at int64
+		if err := rows.Scan(&e.ID, &e.ServerID, &at, &e.Kind, &e.Actor, &e.Detail, &e.Data); err != nil {
+			return nil, err
+		}
+		e.At = time.Unix(at, 0).UTC()
+		events = append(events, e)
+	}
+	return events, rows.Err()
+}

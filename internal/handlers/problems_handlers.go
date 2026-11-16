@@ -208,6 +208,7 @@ func PutMonitorSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		DiskReserveGB  *int `json:"diskReserveGb"`
 		FrozenAfterSec *int `json:"frozenAfterSec"`
 		PlayerLogDays  *int `json:"playerLogDays"`
+		MetricsDays    *int `json:"metricsRetentionDays"`
 	}
 	if !decodeSmallJSON(w, r, &body) {
 		return
@@ -223,6 +224,14 @@ func PutMonitorSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.DiskReserveGB != nil {
 		next.DiskReserveGB = *body.DiskReserveGB
+	}
+	if body.MetricsDays != nil {
+		next.MetricsRetentionDays = *body.MetricsDays
+	}
+	if next.MetricsRetentionDays < database.MinMetricsRetentionDays || next.MetricsRetentionDays > database.MaxMetricsRetentionDays {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("the servers' history can be kept for %d to %d days",
+			database.MinMetricsRetentionDays, database.MaxMetricsRetentionDays))
+		return
 	}
 	if next.LowDiskWarnGB < 0 || next.LowDiskWarnGB > database.MaxLowDiskWarnGB {
 		writeError(w, http.StatusBadRequest, "the low disk warning must be between 0 and "+strconv.Itoa(database.MaxLowDiskWarnGB)+" GB")
