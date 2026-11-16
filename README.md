@@ -14,6 +14,7 @@ The frontend was built quickly for functionality over polish. Contributions that
 
 ## Features
 
+- **Dashboard** — what needs attention, every server at a glance, and the disk
 - **Branches** — install Arma 3 dedicated server builds (built-in gosteam by default, or SteamCMD)
 - **Servers** — create instances, assign mods, edit config/profiles, upload missions, start/stop/restart, live logs
 - **Automation** — start servers when Ideal launches, restart them after unexpected exits, and restart them on a schedule with player warnings
@@ -230,6 +231,8 @@ The binary also takes a few commands instead of running: `ideal reset-password` 
 ---
 
 ## Usage
+
+The **Dashboard** is the start page. It lists what needs attention (open problems, servers running on mods or game files that have changed since they started, mods and branches with an update waiting, downloads that failed or are paused), shows every server you may see with its state, players, mission, frame rate and next restart, and says how full the disk is. What it shows depends on your permissions.
 
 ### 1. Install a server branch
 
