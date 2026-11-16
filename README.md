@@ -19,6 +19,7 @@ The frontend was built quickly for functionality over polish. Contributions that
 - **Automation** — start servers when Ideal launches, restart them after unexpected exits, and restart them on a schedule with player warnings
 - **Problems** — one inbox for what went wrong (failed downloads and installs, servers that would not start or exited, an expired Steam login, low disk space), also sent to Discord
 - **Server add-on** — an add-on of Ideal's own, loaded on the server only: who is connected, the mission and the server's frame rate, a warning when the game loop freezes, and from the web UI messages to the players, kick, ban, lock, mission changes, a log of who was on when, and for full admins a console that runs SQF on the server
+- **History** — charts of each server's CPU, memory, frame rate and players over the last hour to the last month, with its starts, stops and crashes marked
 - **Docker isolation (Linux)** — optional global setting to run each server in a local Docker container with host networking and Docker-enforced CPU/RAM limits
 - **Mods** — download from Steam Workshop (built-in gosteam, DepotDownloader, or SteamCMD), update checks, download queue
 - **Modsets** — import Arma 3 Launcher HTML presets, and re-import them with a preview of what changed
@@ -333,6 +334,14 @@ It works by itself: the add-on is part of Ideal's binary, is written to `servers
 
 **The admin password.** A new server's `server.cfg` gets a random `passwordAdmin` and `serverCommandPassword`. Older versions wrote `admin123` into every server; for each server that still has it, Problems shows *Server still has the default admin password* with **Generate a new one**, which writes a random password into the config and shows it once (the Config tab shows it at any time). A running server uses the new password from its next start. This warning is not sent to Discord.
 
+### History
+
+Each server's **History** tab charts what its process used and how the game ran: CPU (in percent of one core, so 200% is two cores busy), the process's memory, the server's frame rate with the lowest it reported, and the number of players. The time shown is the last hour, 6 hours, 24 hours, 7 days or 30 days. Thin vertical lines mark when the server started, stopped or exited unexpectedly in that time, and a list under the charts says which line is what. The same numbers can be opened as a table.
+
+- A running server is measured every 15 seconds. Those single measurements are kept for a day. Stretches longer than 6 hours, and anything older than a day, are shown as averages over five minutes, which are kept for 7 days, or for as long as a full admin sets under **Settings → Problem checks** (1 to 365 days).
+- A gap in a line is time the server was not running. Frame rate and players come from [the server add-on](#the-server-add-on) and have a gap whenever it did not report: between missions for the frame rate, and with the add-on off for both.
+- The history lives in a file of its own, `ideal-metrics.db`, next to the main database. Nothing else needs it: deleting it while Ideal is stopped loses the charts and nothing more. A deleted server's history goes within the hour.
+
 ### Logs
 
 **A server's logs** are on its **Logs** tab: the live output while it runs, and every session log and RPT it has left.
@@ -425,6 +434,7 @@ Point your A3Sync repository at that directory.
 ├── ideal / ideal.exe     # Main executable (release) or under dist/ when built with Task
 ├── config.json           # The port; created on first start
 ├── arma3mods.db          # SQLite database
+├── ideal-metrics.db      # The servers' history of CPU, memory, frame rate and players
 ├── .gosteam/             # Built-in downloader token/cache
 ├── logs/                 # Ideal's own log: ideal.log plus up to five older ones
 ├── mods/                 # Workshop mods (<workshopId>/)
