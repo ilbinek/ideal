@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -19,6 +20,7 @@ import (
 	"arma3modmanager/internal/depot"
 	"arma3modmanager/internal/diskinfo"
 	"arma3modmanager/internal/handlers"
+	"arma3modmanager/internal/metricsdb"
 	"arma3modmanager/internal/problems"
 	"arma3modmanager/internal/queue"
 	"arma3modmanager/internal/server"
@@ -154,6 +156,43 @@ func main() {
 		log.Printf("[AGENT] the server add-on is off for this run: %v", err)
 	}
 	go server.CheckAdminPasswords()
+
+	// The history of what each server used and how it ran. It has a file and
+	// a process sampler of its own, and nothing else depends on it.
+	history := server.NewProcSampler()
+	if err := metricsdb.Start(context.Background(), metricsdb.Sources{
+		Running: func() map[int]int {
+			history.Prune()
+			return server.Default.RunningPIDs()
+		},
+		Process: func(pid int) (float64, uint64, bool) {
+			m := history.Sample(pid)
+			if m == nil {
+				return 0, 0, false
+			}
+			return m.CPUPercent, m.MemoryBytes, true
+		},
+		Game: agent.Default.Reading,
+		KeepDays: func() int {
+			if settings, err := database.GetMonitorSettings(); err == nil {
+				return settings.MetricsRetentionDays
+			}
+			return database.DefaultMetricsRetentionDays
+		},
+		Servers: func() ([]int, error) {
+			servers, err := database.GetServers()
+			if err != nil {
+				return nil, err
+			}
+			ids := make([]int, 0, len(servers))
+			for i := range servers {
+				ids = append(ids, servers[i].ID)
+			}
+			return ids, nil
+		},
+	}); err != nil {
+		log.Printf("[METRICS] the servers' history is off for this run: %v", err)
+	}
 
 	// Last, so nothing is started by a run that's about to exit over bad settings.
 	automation.Default.Start()

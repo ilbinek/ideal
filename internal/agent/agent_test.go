@@ -586,3 +586,35 @@ func (w *world) newHubOn(addr string) *Hub {
 	h.mu.Unlock()
 	return h
 }
+
+// The history asks what a server reports right now. What is not known comes
+// back as nil, never as a zero that a chart would draw.
+func TestReadingTellsUnknownFromZero(t *testing.T) {
+	w := newWorld(t)
+	if fps, fpsMin, players := w.hub.Reading(w.server); fps != nil || fpsMin != nil || players != nil {
+		t.Fatal("a server nobody has heard of has a reading")
+	}
+	core := w.launch()
+	say(t, core, "boot", "[220]")
+	eventually(t, "the hello", func() bool { return w.status().State == server.AgentConnected })
+	// Connected, between missions: an empty server has 0 players, and no frame rate.
+	if fps, _, players := w.hub.Reading(w.server); fps != nil || players == nil || *players != 0 {
+		t.Fatalf("between missions: fps %v, players %v", fps, players)
+	}
+	say(t, core, "mission", "[\"op.Altis\",\"Altis\"]")
+	say(t, core, "tick", "[48.5,31,4,1,60,12]")
+	eventually(t, "the mission", func() bool { return w.status().State == server.AgentPlaying })
+	fps, fpsMin, players := w.hub.Reading(w.server)
+	if fps == nil || *fps != 48.5 || fpsMin == nil || *fpsMin != 31 || players == nil || *players != 4 {
+		t.Fatalf("in a mission: %v %v %v", fps, fpsMin, players)
+	}
+	// Frozen: the last frame rate is stale and is not passed on.
+	w.advance(10 * time.Minute)
+	w.hub.check()
+	if w.status().State != server.AgentFrozen {
+		t.Fatalf("state %q", w.status().State)
+	}
+	if fps, _, players := w.hub.Reading(w.server); fps != nil || players != nil {
+		t.Errorf("a frozen server has a reading: fps %v, players %v", fps, players)
+	}
+}

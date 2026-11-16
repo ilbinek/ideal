@@ -36,7 +36,17 @@ type MonitorSettings struct {
 	// DiskReserveGB is how much of that disk downloads and installs leave
 	// free: one that would cut into it is not started. 0 turns that off.
 	DiskReserveGB int `json:"diskReserveGb"`
+	// MetricsRetentionDays is how long the servers' history of CPU, memory,
+	// frame rate and players is kept.
+	MetricsRetentionDays int `json:"metricsRetentionDays"`
 }
+
+// Bounds of MetricsRetentionDays.
+const (
+	MinMetricsRetentionDays     = 1
+	MaxMetricsRetentionDays     = 365
+	DefaultMetricsRetentionDays = 7
+)
 
 // MaxLowDiskWarnGB bounds the low-disk threshold.
 const MaxLowDiskWarnGB = 10000
@@ -87,6 +97,10 @@ func migrateProblems() error {
 		}
 	}
 	if _, err := db.Exec(`ALTER TABLE monitor_settings ADD COLUMN disk_reserve_gb INTEGER NOT NULL DEFAULT 2`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column name") {
+		return err
+	}
+	if _, err := db.Exec(`ALTER TABLE monitor_settings ADD COLUMN metrics_retention_days INTEGER NOT NULL DEFAULT 7`); err != nil &&
 		!strings.Contains(err.Error(), "duplicate column name") {
 		return err
 	}
@@ -249,8 +263,8 @@ func PruneProblems(resolvedBefore int64) (int64, error) {
 // GetMonitorSettings returns the health-check thresholds.
 func GetMonitorSettings() (*MonitorSettings, error) {
 	var s MonitorSettings
-	err := db.QueryRow(`SELECT low_disk_warn_gb, disk_reserve_gb FROM monitor_settings WHERE id = 1`).
-		Scan(&s.LowDiskWarnGB, &s.DiskReserveGB)
+	err := db.QueryRow(`SELECT low_disk_warn_gb, disk_reserve_gb, metrics_retention_days FROM monitor_settings WHERE id = 1`).
+		Scan(&s.LowDiskWarnGB, &s.DiskReserveGB, &s.MetricsRetentionDays)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +273,7 @@ func GetMonitorSettings() (*MonitorSettings, error) {
 
 // SaveMonitorSettings stores the health-check thresholds. Callers validate first.
 func SaveMonitorSettings(s MonitorSettings) error {
-	_, err := db.Exec(`UPDATE monitor_settings SET low_disk_warn_gb = ?, disk_reserve_gb = ? WHERE id = 1`,
-		s.LowDiskWarnGB, s.DiskReserveGB)
+	_, err := db.Exec(`UPDATE monitor_settings SET low_disk_warn_gb = ?, disk_reserve_gb = ?, metrics_retention_days = ? WHERE id = 1`,
+		s.LowDiskWarnGB, s.DiskReserveGB, s.MetricsRetentionDays)
 	return err
 }

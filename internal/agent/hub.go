@@ -752,3 +752,26 @@ func worthPushing(a, b map[int]server.AgentStatus) bool {
 	}
 	return false
 }
+
+// Reading returns what a server's add-on reports right now, for the history:
+// the frame rate while a mission runs and its game loop turns, the number of
+// players while the add-on is connected. A nil value is one that is not known,
+// which is not the same as zero. It reads the published view and takes no lock.
+func (h *Hub) Reading(serverID int) (fps, fpsMin *float64, players *int) {
+	view := h.view.Load()
+	if view == nil {
+		return nil, nil, nil
+	}
+	st, ok := (*view)[serverID]
+	if !ok {
+		return nil, nil, nil
+	}
+	switch st.State {
+	case server.AgentPlaying:
+		fps, fpsMin = &st.FPS, &st.FPSMin
+		fallthrough
+	case server.AgentConnected:
+		players = &st.Players
+	}
+	return fps, fpsMin, players
+}
