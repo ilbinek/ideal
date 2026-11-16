@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"arma3modmanager/internal/database"
 	"arma3modmanager/internal/server"
@@ -29,6 +30,12 @@ const (
 	shutdownTimeout = 3 * time.Second
 	// maxMessage bounds a message to the players, in characters.
 	maxMessage = 300
+	// sqfTimeout is how long code from the console may take to answer. It
+	// runs inside one frame of the game; what takes longer than this has
+	// stalled the server.
+	sqfTimeout = 10 * time.Second
+	// MaxSQFCode bounds code from the console, in bytes.
+	MaxSQFCode = 16 << 10
 )
 
 // Errors of the commands.
@@ -127,16 +134,8 @@ func (h *Hub) serverCommand(serverID int, command string, timeout time.Duration)
 	}
 	// Looked at before the password is: without a mission nothing would
 	// fetch the command, whatever the password.
-	h.mu.Lock()
-	st := h.servers[serverID]
-	connected := st != nil && st.session != ""
-	playing := connected && st.playing && !st.frozen
-	h.mu.Unlock()
-	switch {
-	case !connected:
-		return ErrNotConnected
-	case !playing:
-		return ErrNoMission
+	if err := h.CanCommand(serverID); err != nil {
+		return err
 	}
 	password, err := h.password(serverID)
 	if err != nil {
@@ -147,6 +146,67 @@ func (h *Hub) serverCommand(serverID int, command string, timeout time.Duration)
 		return err
 	}
 	return resultError(res)
+}
+
+// CanCommand reports whether a server's add-on is in a position to take a
+// command right now: connected, and in a mission whose game loop is turning.
+// The error says which of these is missing.
+func (h *Hub) CanCommand(serverID int) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st := h.servers[serverID]
+	switch {
+	case st == nil || st.session == "":
+		return ErrNotConnected
+	case !st.playing || st.frozen:
+		return ErrNoMission
+	}
+	return nil
+}
+
+// SQFResult is what code run from the console came to.
+type SQFResult struct {
+	// Text is the value the code returned, as the game writes it (str).
+	Text string `json:"text"`
+	// Cut says Text is only the beginning of it.
+	Cut bool `json:"cut"`
+	// Nothing says the code returned no value at all. A script error ends
+	// the same way; the game writes those to the server's RPT.
+	Nothing bool `json:"nothing"`
+}
+
+// CleanSQF checks code from the console and returns it as it is sent: with
+// the line ends of one system.
+func CleanSQF(code string) (string, error) {
+	code = strings.ReplaceAll(code, "\r\n", "\n")
+	switch {
+	case strings.TrimSpace(code) == "":
+		return "", inputError("there is no code to run")
+	case len(code) > MaxSQFCode:
+		return "", inputError("the code is %d bytes long; the console takes up to %d", len(code), MaxSQFCode)
+	case !utf8.ValidString(code) || strings.IndexByte(code, 0) >= 0:
+		return "", inputError("the code is not text")
+	}
+	return code, nil
+}
+
+// RunSQF runs code on a server, in the mission that is running, and returns
+// what it came to. This is the one command that carries what a person typed:
+// whoever may call it can do on the server whatever a script can.
+func (h *Hub) RunSQF(serverID int, code string) (SQFResult, error) {
+	code, err := CleanSQF(code)
+	if err != nil {
+		return SQFResult{}, err
+	}
+	res, err := h.Send(serverID, "sqf", []any{code}, sqfTimeout)
+	if err != nil {
+		return SQFResult{}, err
+	}
+	if err := resultError(res); err != nil {
+		return SQFResult{}, err
+	}
+	parts, _ := res.Value.([]any)
+	return SQFResult{Text: text(parts, 0), Cut: flag(parts, 1), Nothing: flag(parts, 2)}, nil
 }
 
 // Shutdown asks the game to shut down, and reports whether it said it would.

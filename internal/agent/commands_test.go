@@ -35,6 +35,7 @@ func (w *world) play(core *agentext.Core) *game {
 	w.t.Cleanup(func() { close(stop); wg.Wait() })
 	go func() {
 		defer wg.Done()
+		partial := ""
 		for {
 			select {
 			case <-stop:
@@ -46,7 +47,14 @@ func (w *world) play(core *agentext.Core) *game {
 				time.Sleep(2 * time.Millisecond)
 				continue
 			}
-			cmd, err := agentext.ParseArray(out[1:])
+			// A long command comes in parts; the first character of each
+			// says whether more follows.
+			partial += out[1:]
+			if out[0] != '0' {
+				continue
+			}
+			cmd, err := agentext.ParseArray(partial)
+			partial = ""
 			if err != nil || len(cmd) != 3 {
 				continue
 			}
@@ -253,5 +261,121 @@ func TestCommandPasswordAfterARestartOfIdealComesFromTheConfig(t *testing.T) {
 	}
 	if got := g.take(); len(got) != 0 {
 		t.Fatalf("a command without a password reached the game: %+v", got)
+	}
+}
+
+func TestConsoleCodeRunsOnTheServer(t *testing.T) {
+	w := newWorld(t)
+	core := w.launch()
+	g := w.play(core)
+	say(t, core, "boot", "[220]")
+	eventually(t, "the hello", func() bool { return w.status().State == server.AgentConnected })
+
+	if err := w.hub.CanCommand(w.server); !errors.Is(err, ErrNoMission) {
+		t.Errorf("CanCommand between missions: %v", err)
+	}
+	if err := w.hub.CanCommand(w.server + 7); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("CanCommand for a server without an add-on: %v", err)
+	}
+	if _, err := w.hub.RunSQF(w.server, "1 + 1"); !errors.Is(err, ErrNoMission) {
+		t.Errorf("RunSQF between missions: %v", err)
+	}
+	w.playing(core)
+	if err := w.hub.CanCommand(w.server); err != nil {
+		t.Fatal(err)
+	}
+
+	// What is not code never leaves Ideal.
+	var input *InputError
+	for name, bad := range map[string]string{
+		"empty":    " \n\t ",
+		"too long": strings.Repeat("a", MaxSQFCode+1),
+		"a NUL":    "hint 'x'\x00",
+		"not text": "hint \xff",
+	} {
+		if _, err := w.hub.RunSQF(w.server, bad); !errors.As(err, &input) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if got := g.take(); len(got) != 0 {
+		t.Fatalf("refused code reached the game: %d command(s)", len(got))
+	}
+
+	// Code goes over as it was typed, quotes and line breaks included, with
+	// the line ends of one system; the answer comes back in its three parts.
+	g.mu.Lock()
+	g.answer = func(asked) (bool, string) { return true, `ANSWER` }
+	g.mu.Unlock()
+	code := "private _n = count allPlayers;\r\nformat [\"%1 \"\"players\"\"\", _n]"
+	if _, err := w.hub.RunSQF(w.server, code); err != nil {
+		t.Fatal(err)
+	}
+	got := g.take()
+	want := "private _n = count allPlayers;\nformat [\"%1 \"\"players\"\"\", _n]"
+	if len(got) != 1 || got[0].name != "sqf" || got[0].args[0] != want {
+		t.Fatalf("the game was handed %+v", got)
+	}
+
+	// The longest code the console takes arrives whole, in the parts the
+	// game's buffer makes of it.
+	long := strings.Repeat("x = 1; ", MaxSQFCode/7)
+	if _, err := w.hub.RunSQF(w.server, long); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.take(); len(got) != 1 || got[0].args[0] != long {
+		t.Fatalf("long code did not arrive whole")
+	}
+}
+
+func TestConsoleResultShapes(t *testing.T) {
+	w := newWorld(t)
+	core := w.launch()
+	w.playing(core)
+
+	// The game's side, by hand: fetch the command, answer with each shape.
+	run := func(answer string) (SQFResult, error) {
+		t.Helper()
+		type outcome struct {
+			res SQFResult
+			err error
+		}
+		done := make(chan outcome, 1)
+		go func() {
+			res, err := w.hub.RunSQF(w.server, "x")
+			done <- outcome{res, err}
+		}()
+		var id float64
+		eventually(t, "the code to reach the game", func() bool {
+			out := core.Handle("poll", nil, 10240)
+			if out == "" {
+				return false
+			}
+			cmd, err := agentext.ParseArray(out[1:])
+			if err != nil || len(cmd) != 3 || cmd[1] != "sqf" {
+				return false
+			}
+			id, _ = cmd[0].(float64)
+			return true
+		})
+		say(t, core, "result", fmt.Sprintf(answer, int(id)))
+		o := <-done
+		return o.res, o.err
+	}
+
+	res, err := run(`[%d,true,["[1,""two"",3]",false,false]]`)
+	if err != nil || res.Text != `[1,"two",3]` || res.Cut || res.Nothing {
+		t.Errorf("a value: %+v, %v", res, err)
+	}
+	res, err = run(`[%d,true,["",false,true]]`)
+	if err != nil || res.Text != "" || !res.Nothing {
+		t.Errorf("no value: %+v, %v", res, err)
+	}
+	res, err = run(`[%d,true,["aaaa",true,false]]`)
+	if err != nil || !res.Cut {
+		t.Errorf("a cut value: %+v, %v", res, err)
+	}
+	// An add-on from before the console existed says so.
+	if _, err = run(`[%d,false,"This version of the add-on does not know the command 'sqf'."]`); err == nil || !strings.Contains(err.Error(), "does not know") {
+		t.Errorf("an older add-on: %v", err)
 	}
 }
