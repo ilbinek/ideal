@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
 import { formatSize } from "@/lib/utils";
 import { useBranchInstall } from "@/hooks/useServerLogs";
+import { permissionsOf, useSession } from "@/hooks/useSession";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -36,6 +37,8 @@ export function Branches() {
   const toast = useToast();
   const confirm = useConfirm();
   const installSnap = useBranchInstall();
+  // Someone who manages branches and nothing else has no Servers page to go back to.
+  const perms = permissionsOf(useSession().data);
   const [newName, setNewName] = useState("");
   const [newSteamBranch, setNewSteamBranch] = useState("");
 
@@ -92,9 +95,11 @@ export function Branches() {
         title="Branches"
         description="Central Arma 3 dedicated server installs (built-in downloader by default; override in Settings). Soft versioning keeps running servers on their current branch files while updates install into a new generation."
         actions={
-          <Button variant="outline" asChild>
-            <Link to="/servers">Back to servers</Link>
-          </Button>
+          perms.canAccessServers ? (
+            <Button variant="outline" asChild>
+              <Link to="/servers">Back to servers</Link>
+            </Button>
+          ) : undefined
         }
       />
 
