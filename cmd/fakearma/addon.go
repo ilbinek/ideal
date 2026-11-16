@@ -147,6 +147,23 @@ func (a *addon) byUID(id string) int {
 	return 0
 }
 
+// pretendToRun answers code from Ideal's console. A stand-in cannot run
+// script, so it gives the code back as a string, which is enough to try the
+// way there and back: "nil" answers with no value, and an answer over 8,000
+// characters is cut, as the add-on's script cuts it.
+func (a *addon) pretendToRun(code string) string {
+	a.say("[IDEAL] console code, %d characters (not run: this is a stand-in)", len(code))
+	if strings.TrimSpace(code) == "nil" {
+		return `["",false,true]`
+	}
+	text := `"` + strings.ReplaceAll(code, `"`, `""`) + `"`
+	cut := false
+	if runes := []rune(text); len(runes) > 8000 {
+		text, cut = string(runes[:8000]), true
+	}
+	return fmt.Sprintf(`["%s",%t,false]`, strings.ReplaceAll(text, `"`, `""`), cut)
+}
+
 // serverCommand does what the game does with a server command given from a
 // script: nothing without the right password, and otherwise as much of the
 // command as a stand-in can.
@@ -255,6 +272,8 @@ func (a *addon) poll() {
 		case "say":
 			a.say("(chat, to everyone) %s", word(0))
 			a.up("result", fmt.Sprintf(`[%d,true,""]`, int(id)))
+		case "sqf":
+			a.up("result", fmt.Sprintf(`[%d,true,%s]`, int(id), a.pretendToRun(word(0))))
 		case "servercmd":
 			// The answer first, as in the game: after #shutdown there is
 			// nobody left to send it.

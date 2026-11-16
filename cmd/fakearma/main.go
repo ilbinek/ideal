@@ -29,6 +29,8 @@
 // players into the RPT, and obeys the server commands #kick, #exec ban (into
 // ban.txt in its folder), #lock, #unlock, #restart, #missions, #mission and
 // #shutdown, given the serverCommandPassword of its -config file.
+// Code from Ideal's console is not run; it comes back as a string ("nil"
+// comes back as no value).
 package main
 
 import (
