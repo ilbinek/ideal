@@ -17,6 +17,7 @@ The frontend was built quickly for functionality over polish. Contributions that
 - **Dashboard** — what needs attention, every server at a glance, and the disk
 - **Branches** — install Arma 3 dedicated server builds (built-in gosteam by default, or SteamCMD)
 - **Servers** — create instances, assign mods, edit config/profiles, upload missions, start/stop/restart, live logs
+- **Import from FASTER** — recreate the server profiles of a FASTER install from its settings file: configs, launch parameters, mods and headless clients
 - **Automation** — start servers when Ideal launches, restart them after unexpected exits, and restart them on a schedule with player warnings
 - **Problems** — one inbox for what went wrong (failed downloads and installs, servers that would not start or exited, an expired Steam login, low disk space), also sent to Discord
 - **Server add-on** — an add-on of Ideal's own, loaded on the server only: who is connected, the mission and the server's frame rate, a warning when the game loop freezes, and from the web UI messages to the players, kick, ban, lock, mission changes, a log of who was on when, and for full admins a console that runs SQF on the server
@@ -266,6 +267,18 @@ The notice shows a planned restart with a **Call off** button; players who were 
 **Following the modset.** A server takes its modset's mods when the modset is chosen and keeps its own list from then on, so re-importing a preset or adding a mod to the modset does not change a server by itself. The Mods tab says when the two differ, and **Sync from modset** shows the difference before anything is changed: mods to add, mods to remove because they left the modset, and, unticked, mods someone added to this server by hand. Untick what the server should not take over. Mods that stay keep their place in the load order, their load mode and their on/off switch; new mods go to the end. A running server loads the new list at its next start.
 
 **Duplicate** (server header, full admins) makes an independent copy under a new name — e.g. to test new addons without touching the live setup. It copies all settings (automation toggles start switched off, though the schedule is kept, so a copy doesn't start or restart itself), the mod list (incl. server-only / optional flags), custom keys, server admins, headless clients, `server.cfg`/`basic.cfg`, profiles and missions. Ports are shifted by the next free multiple of 100 (e.g. `2302` → `2402`, BattlEye `RConPort` likewise) and the copy's `server.cfg` hostname is set to the new name. Logs, crash dumps, caches and generated folders (`mods/`, `keys/`, …) are not copied; they are rebuilt on provision.
+
+**Import from FASTER** (Servers page, full admins) recreates the server profiles of [FASTER](https://github.com/Foxlider/FASTER) from its settings file. On the PC FASTER runs on, the file is `%LocalAppData%\FoxliCorp\FASTER_StrongName_…\<version>\user.config`, one folder per FASTER version; take the one of the version you use. The file is uploaded (up to 32 MB) and you see its profiles and what each would become before anything is created. Each ticked profile becomes a stopped server with:
+
+- FASTER's `server.cfg`, `basic.cfg` and difficulty profile, as they were;
+- its game port (Steam port = game port + 1). Profiles that share a port keep it: as in FASTER, only one of them can run at a time;
+- its Creator DLCs, and its headless clients where FASTER had them switched on;
+- launch parameters built the way FASTER builds its command line (`-enableHT`, `-filePatching`, `-netlog`, `-autoInit`, `-maxMem`, `-cpuCount`, then the free text). Left out, and named in the preview: the ones Ideal sets itself, `-mod`/`-serverMod`, and any that names a path on the old PC;
+- a modset named after the profile, and a mod list in FASTER's load order. Mods ticked *server* are loaded server-only, mods ticked only *optional* are key-only. If a modset of that name exists, the profile's mods are added to it.
+
+All servers of one import go on the branch you pick in the preview; it does not have to be installed yet. A profile that ran the profiling build keeps it on the Performance branch. The mods that are not downloaded yet can be queued in the same step.
+
+What does not come across: the Steam sign-in (FASTER encrypts the saved password with a key of the PC it was saved on, so sign in under Settings), mission files (the settings file only names them; upload them on the Missions tab), mods ticked for headless clients only (Ideal's headless clients load the server's mods), and local mods whose folders are not on this machine. FASTER's Steam Web API key is taken over only when Ideal has none. Nothing that exists is changed: a profile whose name a server already has starts unticked, and ticking it creates a second server next to the first.
 
 After Ideal restarts, transitional statuses are reconciled (e.g. a stuck `stopping` after a reboot becomes `stopped` when the process is gone). Servers still running are picked back up, once Ideal has checked that the recorded process really is that server and not something else that reused its PID.
 
