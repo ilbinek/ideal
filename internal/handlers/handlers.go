@@ -121,6 +121,9 @@ func APIHandler() http.Handler {
 	// Servers
 	mux.HandleFunc("GET /api/servers", apiAuth(GetServersHandler))
 	mux.HandleFunc("POST /api/servers", apiFullAdmin(CreateServerHandler))
+	// Servers from another manager's settings file. It creates servers, mod paths
+	// and free launch parameters, so it is a full admin's.
+	mux.HandleFunc("POST /api/import/faster", apiFullAdmin(ImportFasterHandler))
 	mux.HandleFunc("PUT /api/servers/reorder", apiFullAdmin(ReorderServersHandler))
 	mux.HandleFunc("GET /api/servers/stream", apiAuth(ServersStreamHandler))
 	mux.HandleFunc("GET /api/servers/{id}", apiServerAdmin(GetServerHandler))

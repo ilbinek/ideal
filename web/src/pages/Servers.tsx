@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  FileUp,
   GripVertical,
   Loader2,
   Play,
@@ -13,6 +14,7 @@ import { api } from "@/lib/api";
 import { cn, formatDuration } from "@/lib/utils";
 import { patchServerStatus, useServers } from "@/hooks/useServers";
 import { permissionsOf, useSession } from "@/hooks/useSession";
+import { FasterImportDialog } from "@/components/FasterImportDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryError } from "@/components/QueryError";
 import { RestartNeededBadge } from "@/components/RestartControls";
@@ -67,6 +69,7 @@ export function Servers() {
   const [ordered, setOrdered] = useState<GameServer[]>([]);
   const [dragId, setDragId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
+  const [fasterImport, setFasterImport] = useState(false);
 
   useEffect(() => {
     if (servers.data) setOrdered(servers.data);
@@ -163,6 +166,12 @@ export function Servers() {
               </Button>
             )}
             {perms.isFullAdmin && (
+              <Button variant="outline" onClick={() => setFasterImport(true)}>
+                <FileUp className="size-4" />
+                Import from FASTER
+              </Button>
+            )}
+            {perms.isFullAdmin && (
               <Button asChild>
                 <Link to="/servers/new">
                   <Plus className="size-4" />
@@ -200,6 +209,7 @@ export function Servers() {
             </CardTitle>
             <CardDescription>
               Install a branch, then create your first server instance.
+              {perms.isFullAdmin && " Coming from FASTER? Import its server profiles instead."}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex gap-2">
@@ -210,6 +220,11 @@ export function Servers() {
             )}
             {perms.isFullAdmin && (
               <Button onClick={() => navigate("/servers/new")}>Create server</Button>
+            )}
+            {perms.isFullAdmin && (
+              <Button variant="outline" onClick={() => setFasterImport(true)}>
+                Import from FASTER
+              </Button>
             )}
           </CardContent>
         </Card>
@@ -347,6 +362,8 @@ export function Servers() {
           })}
         </div>
       )}
+
+      <FasterImportDialog open={fasterImport} onClose={() => setFasterImport(false)} />
     </div>
   );
 }

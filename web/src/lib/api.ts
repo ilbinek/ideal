@@ -21,6 +21,8 @@ import type {
   Modset,
   ModsetDiff,
   PresetImport,
+  FasterImportResult,
+  FasterPreview,
   MonitorSettings,
   ProblemsView,
   ProfileFileEntry,
@@ -239,6 +241,30 @@ export const api = {
       `/api/modsets/${modsetId ? `${modsetId}/` : ""}import${download ? "?download=1" : ""}`,
       { method: "POST", body: form, headers: {} },
     );
+  },
+  /** What a FASTER user.config holds and what importing it would create; nothing is changed. */
+  previewFasterImport: (file: File) => {
+    const form = new FormData();
+    form.append("config", file);
+    return request<FasterPreview>("/api/import/faster?dryRun=1", {
+      method: "POST",
+      body: form,
+      headers: {},
+    });
+  },
+  /** Creates a server and a modset for each chosen profile of a FASTER user.config. */
+  importFaster: (
+    file: File,
+    options: { profiles: string[]; branchId: number; download: boolean },
+  ) => {
+    const form = new FormData();
+    form.append("config", file);
+    form.append("options", JSON.stringify(options));
+    return request<FasterImportResult>("/api/import/faster", {
+      method: "POST",
+      body: form,
+      headers: {},
+    });
   },
   getExclusiveMods: (id: number) =>
     request<Mod[]>(`/api/modsets/${id}/exclusive-mods`),

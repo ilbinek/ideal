@@ -183,6 +183,59 @@ export interface PresetImport {
   enqueued: number;
 }
 
+/** One FASTER server profile, as the import preview shows it. */
+export interface FasterProfile {
+  /** Names the profile within its file. */
+  id: string;
+  name: string;
+  hostname: string;
+  port: number;
+  maxPlayers: number;
+  headless: number;
+  /** Mods for everyone, for the server only, and ones that only lend their key. */
+  mods: { client: number; server: number; optional: number };
+  cdlcs: string[];
+  launchParams: string;
+  /** Missions in the profile's rotation; their files are not in FASTER's settings. */
+  missions: string[];
+  /** A server of this name is in Ideal already. */
+  exists: boolean;
+  /** The profile's Workshop mods Ideal has no files of yet. */
+  toDownload: { workshopId: string; sizeBytes: number }[];
+  notes: string[];
+}
+
+/** What a FASTER user.config holds and what importing it would create. */
+export interface FasterPreview {
+  profiles: FasterProfile[];
+  branches: { id: number; name: string; installed: boolean }[];
+  defaultBranchId: number;
+  /** FASTER's Steam Web API key: taken ("set"), Ideal keeps its own ("kept"), or FASTER has none. */
+  apiKey: "set" | "kept" | "none";
+  notes: string[];
+}
+
+export interface FasterServerResult {
+  profileId: string;
+  name: string;
+  /** 0 when the profile could not be imported; error says why. */
+  serverId: number;
+  slug?: string;
+  modsetId?: number;
+  modsetName?: string;
+  mods: number;
+  error?: string;
+  notes: string[];
+}
+
+export interface FasterImportResult {
+  servers: FasterServerResult[];
+  created: number;
+  failed: number;
+  enqueued: number;
+  apiKeySet: boolean;
+}
+
 export interface SessionUser {
   id: number;
   steamId: string;
