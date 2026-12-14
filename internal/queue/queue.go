@@ -144,8 +144,11 @@ type Manager struct {
 
 	wake     chan struct{}
 	loopOnce sync.Once
-	ctx      context.Context
-	stop     context.CancelFunc
+	// workers counts the scheduler and the downloads it started, so Close can
+	// wait for them.
+	workers sync.WaitGroup
+	ctx     context.Context
+	stop    context.CancelFunc
 
 	lastProgress time.Time
 
@@ -172,14 +175,26 @@ func New() *Manager {
 	return m
 }
 
-// Close stops the scheduler and every running download. The queue cannot be
-// used afterwards. What was queued stays stored and comes back with Restore.
+// Close stops the scheduler and every running download, and returns once they
+// have finished: nothing of the queue writes to the database afterwards. The
+// queue cannot be used afterwards. What was queued stays stored and comes back
+// with Restore.
 func (m *Manager) Close() {
 	m.stop()
+	m.workers.Wait()
 }
 
 func (m *Manager) kick() {
-	m.loopOnce.Do(func() { go m.loop() })
+	if m.ctx.Err() != nil {
+		return // closed
+	}
+	m.loopOnce.Do(func() {
+		m.workers.Add(1)
+		go func() {
+			defer m.workers.Done()
+			m.loop()
+		}()
+	})
 	select {
 	case m.wake <- struct{}{}:
 	default:
@@ -514,7 +529,11 @@ func (m *Manager) dispatch() time.Duration {
 		it.cancelled = false
 		m.running++
 		changed = true
-		go m.run(ctx, it, cfg)
+		m.workers.Add(1)
+		go func() {
+			defer m.workers.Done()
+			m.run(ctx, it, cfg)
+		}()
 	}
 
 	if anyPending {

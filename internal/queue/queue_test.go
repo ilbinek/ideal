@@ -201,6 +201,21 @@ func openProblems(t *testing.T) string {
 	return strings.Join(parts, " ")
 }
 
+// waitForProblems waits until the open problems are as wanted and returns
+// what they are. The queue writes to the inbox after it has released its
+// lock, so the inbox can lag behind a snapshot.
+func waitForProblems(t *testing.T, want string) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := openProblems(t)
+		if got == want || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
 // One mod Steam does not know used to fail every mod queued with it.
 func TestOneBadModDoesNotFailTheOthers(t *testing.T) {
 	mods := openDB(t, "11", "22", "33")
@@ -222,7 +237,7 @@ func TestOneBadModDoesNotFailTheOthers(t *testing.T) {
 	if n := f.count("22"); n != 1 {
 		t.Errorf("the bad mod was tried %d times", n)
 	}
-	if got := openProblems(t); got != "download_failed/mod/Mod 22" {
+	if got := waitForProblems(t, "download_failed/mod/Mod 22"); got != "download_failed/mod/Mod 22" {
 		t.Errorf("problems: %q", got)
 	}
 	// Only the failure is kept for the next start.
@@ -254,7 +269,7 @@ func TestPassingFailuresAreRetriedAndThenGiveUp(t *testing.T) {
 		}
 	})
 	// The inbox hears about the mod once, when it has failed for good.
-	if got := openProblems(t); got != "download_failed/mod/Mod 22" {
+	if got := waitForProblems(t, "download_failed/mod/Mod 22"); got != "download_failed/mod/Mod 22" {
 		t.Errorf("problems: %q", got)
 	}
 }
@@ -327,7 +342,7 @@ func TestCancel(t *testing.T) {
 		t.Errorf("stored queue: %q", got)
 	}
 	// Cancelling is the admin's doing, not a failure.
-	if got := openProblems(t); got != "" {
+	if got := waitForProblems(t, ""); got != "" {
 		t.Errorf("problems: %q", got)
 	}
 	f.set(func() {
@@ -376,7 +391,7 @@ func TestStallPausesTheQueue(t *testing.T) {
 			t.Errorf("%s was charged a failed attempt", it.WorkshopID)
 		}
 	}
-	if got := openProblems(t); got != "steam_login/steam/" {
+	if got := waitForProblems(t, "steam_login/steam/"); got != "steam_login/steam/" {
 		t.Errorf("problems: %q", got)
 	}
 	tried := f.count("11") + f.count("22") + f.count("33")
@@ -412,13 +427,13 @@ func TestStalledQueueTriesAgainByItself(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	// However often it stalls in a row, the inbox is told once.
-	if got := openProblems(t); got != "download_failed/downloads/" {
+	if got := waitForProblems(t, "download_failed/downloads/"); got != "download_failed/downloads/" {
 		t.Errorf("problems: %q", got)
 	}
 	f.set(func() { f.stall = nil })
 	waitFor(t, m, "11=done")
 	// The first download that goes through ends the trouble.
-	if got := openProblems(t); got != "" {
+	if got := waitForProblems(t, ""); got != "" {
 		t.Errorf("problems after recovery: %q", got)
 	}
 }
@@ -438,7 +453,7 @@ func TestRetryAndDismissFailed(t *testing.T) {
 		t.Fatal("Retry of a failed mod")
 	}
 	waitFor(t, m, "11=done 22=error 33=error")
-	if got := openProblems(t); got != "download_failed/mod/Mod 22 download_failed/mod/Mod 33" {
+	if got := waitForProblems(t, "download_failed/mod/Mod 22 download_failed/mod/Mod 33"); got != "download_failed/mod/Mod 22 download_failed/mod/Mod 33" {
 		t.Errorf("problems after one retry: %q", got)
 	}
 
@@ -590,7 +605,7 @@ func TestNoSpaceIsFinalAndAnnouncedOnce(t *testing.T) {
 	}
 	// 33 fitted and went through, which closes the notice again; before that
 	// there was exactly one, for the queue and not per mod.
-	if got := openProblems(t); got != "" {
+	if got := waitForProblems(t, ""); got != "" {
 		t.Errorf("problems after a download went through: %q", got)
 	}
 	all, err := database.ListProblems(true, 0)
@@ -607,14 +622,14 @@ func TestNoSpaceIsFinalAndAnnouncedOnce(t *testing.T) {
 		t.Fatalf("RetryFailed: %d", n)
 	}
 	waitFor(t, m, "11=error 22=error 33=done")
-	if got := openProblems(t); got != "no_space/downloads/" {
+	if got := waitForProblems(t, "no_space/downloads/"); got != "no_space/downloads/" {
 		t.Errorf("problems after the retry: %q", got)
 	}
 	// Room has been made.
 	f.set(func() { f.results["11"], f.results["22"] = nil, nil })
 	m.RetryFailed()
 	waitFor(t, m, "11=done 22=done 33=done")
-	if got := openProblems(t); got != "" {
+	if got := waitForProblems(t, ""); got != "" {
 		t.Errorf("problems at the end: %q", got)
 	}
 }
