@@ -29,6 +29,9 @@ type Message struct {
 	Excerpt string
 	// Warning marks a notice that needs attention but isn't a failure.
 	Warning bool
+
+	// webhookURL is where Send found the notice should go.
+	webhookURL string
 }
 
 // Notifier queues notices and sends them one at a time.
@@ -46,8 +49,19 @@ func New(send func(Message) error) *Notifier {
 // Default sends to the Discord webhook from Settings.
 var Default = New(sendDiscord)
 
-// Send queues a notice on the default notifier. It never blocks.
-func Send(m Message) { Default.Enqueue(m) }
+// Send queues a notice for the Discord webhook from Settings. It never waits
+// for the webhook. The webhook's address is read here, in the caller's
+// goroutine: without one there is nothing to queue, and the worker never
+// touches the database, which may be closed and opened again by then (tests
+// do).
+func Send(m Message) {
+	cfg, err := database.GetConfig()
+	if err != nil || cfg == nil || cfg.DiscordWebhookURL == "" {
+		return // no settings saved yet, or no webhook
+	}
+	m.webhookURL = cfg.DiscordWebhookURL
+	Default.Enqueue(m)
+}
 
 // Enqueue queues a notice. It never blocks: when the queue is full the notice is
 // dropped and logged.
@@ -69,10 +83,6 @@ func (n *Notifier) run() {
 }
 
 func sendDiscord(m Message) error {
-	cfg, err := database.GetConfig()
-	if err != nil || cfg == nil {
-		return nil // no settings saved yet, so no webhook
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
 	defer cancel()
 	p := discordhook.Problem{
@@ -85,5 +95,5 @@ func sendDiscord(m Message) error {
 	if m.Warning {
 		p.Color = discordhook.ColorWarning
 	}
-	return discordhook.NotifyProblem(ctx, cfg.DiscordWebhookURL, p)
+	return discordhook.NotifyProblem(ctx, m.webhookURL, p)
 }
