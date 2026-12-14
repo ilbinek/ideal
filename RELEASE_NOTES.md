@@ -1,5 +1,12 @@
 # Release notes
 
+## v1.2.0 (after v1.1.0)
+
+### New
+
+- **Import from FASTER** (Servers page, full admins): upload FASTER's `user.config` and turn its profiles into Ideal servers. A preview shows what each profile becomes before anything is created. Each profile keeps its `server.cfg`, `basic.cfg`, difficulty profile, port, DLCs, headless clients, launch parameters and mods in FASTER's load order. Not carried over: the Steam sign-in, mission files and mods ticked for headless clients only. See the README for details.
+- **Setup address at start**: while no admin password is set, Ideal prints the setup page's address when it starts, including the machine's own addresses for a server you set up from another PC.
+
 ## v1.1.0 (after v1.0.7)
 
 This release is about the admin's daily work: finding out what went wrong, seeing and talking to a running server, and fewer clicks for mods.
