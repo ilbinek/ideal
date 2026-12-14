@@ -104,12 +104,6 @@ func main() {
 	// again the ones that had failed.
 	queue.Default.Restore()
 
-	if !auth.PasswordIsSet() {
-		log.Printf("[IDEAL] No admin password has been set. Open the web UI to set one.\n" +
-			"  Until then, whoever opens it first sets the password and becomes the admin,\n" +
-			"  so do this before the port can be reached by anyone else.")
-	}
-
 	// Public mission downloads live under /dl/ so server slugs cannot collide with
 	// SPA routes (/servers, /login, …) or /api/.
 	missions := http.NewServeMux()
@@ -199,6 +193,12 @@ func main() {
 	problems.StartMonitor()
 
 	log.Printf("Starting Arma 3 Mod Manager on %s", addr)
+	// Last of what a start prints, and with the page's address: on a new
+	// install this is the one line the admin has to act on.
+	if !auth.PasswordIsSet() {
+		siteURLs, _ := database.GetSiteURLs()
+		log.Print(setupNotice(setupURLs(addr, siteURLs, lanIPv4s())))
+	}
 	if err := http.ListenAndServe(addr, root); err != nil {
 		log.Fatal(err)
 	}

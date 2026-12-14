@@ -132,7 +132,7 @@ The mode applies on the **next** server start (running processes/containers are 
    # Linux
    ./ideal
    ```
-3. Open `http://localhost:8080`. A new install shows its **setup page**: choose the admin password there (at least 8 characters) and you are signed in.
+3. Open `http://localhost:8080`. A new install shows its **setup page**: choose the admin password there (at least 8 characters) and you are signed in. While no password is set, Ideal prints the setup page's address when it starts, also under the machine's own addresses for a server you reach from another PC.
 4. From then on, log in with that password, or sign in through Steam (Steam users must be added first on the Users page)
 
 **Do step 3 right away, before the port can be reached by anyone else.** Until a password has been set, whoever opens the site first sets it and becomes the admin. On a server reachable from the internet, start Ideal with `IDEAL_LISTEN=127.0.0.1:8080`, do the setup through an SSH tunnel or on the machine itself, and only then open the port.
