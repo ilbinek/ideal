@@ -289,8 +289,10 @@ func TestSwitchedOffNeverAsksOnItsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Reload()
-	waitFor(t, func() bool { return gh.count() >= 1 })
-	if st := c.Status(); !st.CheckEnabled || !st.UpdateAvailable {
+	// GitHub counts the request before the answer has been read and stored,
+	// so the status is what is waited for.
+	waitFor(t, func() bool { return c.Status().UpdateAvailable })
+	if st := c.Status(); !st.CheckEnabled || st.LatestVersion != "v1.0.8" {
 		t.Fatalf("status: %+v", st)
 	}
 }
