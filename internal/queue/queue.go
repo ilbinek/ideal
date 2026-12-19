@@ -734,8 +734,9 @@ func (m *Manager) finish(it *Item, err error) {
 
 // stallLocked pauses the queue for a reason every download shares. The queue
 // then tries again by itself after a growing wait, and at once when someone
-// logs in to Steam, queues or retries. The first pause of a row is announced:
-// the function returned does that, and is to be called without the lock.
+// logs in to Steam, queues or retries. The first pause of a row is announced,
+// and any that needs a Steam login: the function returned does that, and is to
+// be called without the lock.
 func (m *Manager) stallLocked(stall *stallError, now time.Time) (announce func()) {
 	if m.paused != "" {
 		return nil
@@ -744,7 +745,11 @@ func (m *Manager) stallLocked(stall *stallError, now time.Time) (announce func()
 	wait := m.stallAfter[min(m.stalls, len(m.stallAfter)-1)]
 	m.pausedUntil = now.Add(wait)
 	m.stalls++
-	if m.stalls > 1 {
+	// Steam being unavailable passes by itself; a login that is needed does not,
+	// so it is also announced when it only turns up later in the row. The inbox
+	// tells it once for as long as it lasts.
+	loginNeeded := errors.Is(stall.cause, steam.ErrLoginRequired)
+	if m.stalls > 1 && !loginNeeded {
 		return nil
 	}
 
@@ -760,7 +765,7 @@ func (m *Manager) stallLocked(stall *stallError, now time.Time) (announce func()
 		Title:       "Mod downloads are paused",
 		Detail:      fmt.Sprintf("%s. %d mod download(s) are waiting.", stall.reason, waiting),
 	}
-	if errors.Is(stall.cause, steam.ErrLoginRequired) {
+	if loginNeeded {
 		report.Kind, report.SubjectType, report.Title = problems.KindSteamLogin, problems.SubjectSteam, "Steam login needed"
 	}
 	return func() { problems.Raise(report) }

@@ -438,6 +438,28 @@ func TestStalledQueueTriesAgainByItself(t *testing.T) {
 	}
 }
 
+// Steam is unavailable first and turns the saved login down later: someone has
+// to hear about the second, which does not pass by itself.
+func TestLoginNeededLaterInTheRowIsAnnounced(t *testing.T) {
+	mods := openDB(t, "11")
+	m, f := newQueue(t, 1)
+	m.stallAfter = []time.Duration{20 * time.Millisecond}
+	f.stall = Stall("Steam could not be reached", errors.New("EOF"))
+
+	m.Enqueue(pick(mods, "11"))
+	if got := waitForProblems(t, "download_failed/downloads/"); got != "download_failed/downloads/" {
+		t.Fatalf("problems: %q", got)
+	}
+	f.set(func() { f.stall = Stall("steam session expired", steam.ErrLoginRequired) })
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(openProblems(t), "steam_login/steam/") {
+		if time.Now().After(deadline) {
+			t.Fatalf("the login was not announced, problems: %q", openProblems(t))
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
 func TestRetryAndDismissFailed(t *testing.T) {
 	mods := openDB(t, "11", "22", "33")
 	m, f := newQueue(t, 4)
