@@ -1,5 +1,13 @@
 # Release notes
 
+## Next release (after v1.2.0)
+
+### Fixed
+
+- **Steam login works again** where it failed with *ServiceUnavailable* or *Error reading from the connection: EOF*. Many servers on Steam's old server list no longer accept logins. Ideal now uses the current list, connects over WebSocket, and tries other servers when one refuses. A sign-in that Steam approved is kept, so you are not asked for a new code.
+- **"Steam login needed" only when a login is needed.** Steam being unavailable for a while is no longer reported as an expired login; downloads wait and try again by themselves.
+- **Logging in with a password works when the saved login has expired.** Until now the typed password was ignored in favour of the saved login, and only the QR code helped.
+
 ## v1.2.0 (after v1.1.0)
 
 ### New

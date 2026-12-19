@@ -410,7 +410,7 @@ The bell in the header opens **Problems**: what went wrong and has not been deal
 - **Cancel** one mod (the ✕ on its row or in the panel) or **Cancel all**. A running download is stopped, an external tool is killed with everything it started, and the half-written files are removed.
 - **A failed download is tried again by itself**, after 30 seconds, 2 minutes and 10 minutes. **Retry now** skips the wait. After the fourth failure the mod is shown as failed, with the reason, until you **Retry** or dismiss it, and only then does it go to the problems inbox and Discord. A mod that Steam does not know, or that is not a single mod (a collection), fails at once: trying again would change nothing.
 - **One bad mod no longer stops the others.** Each mod is looked up and downloaded on its own.
-- **When Steam itself is the problem** (no login, Steam not reachable, the external download tool cannot be started) the queue is paused as a whole instead of failing every mod in it. There is one message in the inbox. The queue tries again by itself after 1, 5 and then every 15 minutes, and at once after a Steam login or when you queue or retry something.
+- **When Steam itself is the problem** (no login, Steam not reachable, the external download tool cannot be started) the queue is paused as a whole instead of failing every mod in it. There is one message in the inbox. The queue tries again by itself after 1, 5 and then every 15 minutes, and at once after a Steam login or when you queue or retry something. *Steam login needed* is only reported when there is no saved login or Steam turned it down, not when Steam is unavailable for a while.
 - **The queue survives a restart of Ideal.** Mods that were waiting or half downloaded are queued again, and failed ones are still listed with their reason.
 - With the built-in downloader, as many mods download side by side as **Max concurrent downloads** in Settings says; the external tools download one at a time.
 
@@ -558,6 +558,7 @@ Your browser said the request did not come from Ideal's own page. If you reach I
 
 **Downloader / Steam login issues**  
 - Built-in: complete Steam login in Settings (Guard/QR supported)  
+- Built-in, "ServiceUnavailable" or "Error reading from the connection": the Steam server Ideal got did not accept the login. Ideal tries several others by itself; a sign-in that Steam approved is kept meanwhile. If it still fails, wait a few minutes and log in again. Ideal's log (Settings) names each server it tried. Outgoing connections to `api.steampowered.com` (443) and `*.steamserver.net` (TCP, port 443 at least) must be allowed  
 - DepotDownloader / SteamCMD: ensure the binary is on `PATH` or set the path in Settings  
 
 **Branch install fails**  

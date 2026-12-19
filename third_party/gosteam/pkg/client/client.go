@@ -13,7 +13,6 @@ import (
 
 	steam "github.com/0xAozora/go-steam"
 	"github.com/0xAozora/go-steam/protocol/protobuf"
-	"github.com/0xAozora/go-steam/protocol/steamlang"
 
 	"github.com/tbdevent/gosteam/pkg/state"
 )
@@ -50,6 +49,10 @@ type Options struct {
 	// Store, if set, supplies a previously saved refresh token for Username and
 	// receives the refresh token after a successful credential/QR login.
 	Store *state.Store
+
+	// IgnoreStoredToken logs in with Password although Store has a token for
+	// Username, for when that token no longer works.
+	IgnoreStoredToken bool
 
 	// Guard is called when Steam requests a 2FA/email code during credential
 	// login. Required for accounts with Steam Guard unless a refresh token is
@@ -113,48 +116,8 @@ func (s *Session) Close() {
 // Login connects to Steam, authenticates per opts, and returns a live Session.
 // It blocks until logon succeeds, fails, or ctx is cancelled.
 func Login(ctx context.Context, opts Options) (*Session, error) {
-	sc := steam.NewClient()
-	if _, err := sc.Connect(); err != nil {
-		return nil, fmt.Errorf("connect: %w", err)
-	}
-
-	var refreshToken, guardData string
-	if opts.Store != nil && opts.Username != "" {
-		if t, ok := opts.Store.Token(opts.Username); ok {
-			refreshToken, guardData = t.RefreshToken, t.GuardData
-		}
-	}
-
-	for {
-		select {
-		case <-ctx.Done():
-			sc.Disconnect()
-			return nil, ctx.Err()
-
-		case ev := <-sc.Events():
-			switch e := ev.(type) {
-			case *steam.ConnectedEvent:
-				if err := startLogin(sc, opts, refreshToken, guardData); err != nil {
-					sc.Disconnect()
-					return nil, err
-				}
-
-			case *steam.LoggedOnEvent:
-				if e.Result != steamlang.EResult_OK {
-					sc.Disconnect()
-					return nil, fmt.Errorf("logon failed: %v", e.Result)
-				}
-				return newSession(sc, opts, uint64(e.ClientSteamId), e.CellId), nil
-
-			case *steam.LogOnFailedEvent:
-				sc.Disconnect()
-				return nil, fmt.Errorf("logon failed: %v", e.Result)
-
-			case steam.FatalErrorEvent:
-				return nil, fmt.Errorf("steam connection error: %w", error(e))
-			}
-		}
-	}
+	sess, _, err := LoginApproved(ctx, opts)
+	return sess, err
 }
 
 func startLogin(sc *steam.Client, opts Options, refreshToken, guardData string) error {
@@ -193,20 +156,6 @@ func startLogin(sc *steam.Client, opts Options, refreshToken, guardData string) 
 }
 
 func newSession(sc *steam.Client, opts Options, steamID uint64, cellID uint32) *Session {
-	// Persist the refresh token obtained during credential/QR login so future
-	// runs need no password.
-	if opts.Store != nil && !opts.Anonymous {
-		if d := sc.Auth.Details; d != nil && d.RefreshToken != "" {
-			user := opts.Username
-			if user == "" {
-				user = d.Username
-			}
-			if user != "" {
-				_ = opts.Store.SaveToken(user, state.Token{RefreshToken: d.RefreshToken, GuardData: d.GuardData})
-			}
-		}
-	}
-
 	s := &Session{
 		sc:             sc,
 		steamID:        steamID,

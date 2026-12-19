@@ -65,6 +65,8 @@ export interface SteamLoginState {
   guardKind?: "email" | "device" | "unknown";
   challengeUrl?: string;
   error?: string;
+  /** What is going on while connecting, when there is more to say. */
+  message?: string;
 }
 
 /**

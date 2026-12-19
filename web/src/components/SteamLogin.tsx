@@ -201,7 +201,7 @@ export function SteamLogin({ defaultUsername }: { defaultUsername: string }) {
           <p className="text-sm text-destructive">{state.error}</p>
         )}
         {state.phase === "connecting" && (
-          <p className="text-sm text-muted-foreground">Connecting to Steam…</p>
+          <p className="text-sm text-muted-foreground">{state.message ?? "Connecting to Steam…"}</p>
         )}
       </CardContent>
     </Card>

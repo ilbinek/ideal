@@ -44,6 +44,7 @@ type State struct {
 	GuardKind    string `json:"guardKind,omitempty"`    // "email" | "device"
 	ChallengeURL string `json:"challengeUrl,omitempty"` // QR challenge URL to render
 	Error        string `json:"error,omitempty"`
+	Message      string `json:"message,omitempty"` // what is going on while connecting
 }
 
 // Manager is the process-wide Steam session + login state machine.
@@ -176,9 +177,9 @@ func (m *Manager) runLogin(ctx context.Context, store *state.Store, guardCh chan
 		},
 	}
 
-	sess, err := client.Login(ctx, opts)
+	sess, username, err := m.interactiveLogin(ctx, opts)
 	holder.sess = sess
-	timedOut := errors.Is(err, context.DeadlineExceeded)
+	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
 
 	m.mu.Lock()
 	m.finishLoginLocked()
@@ -198,8 +199,7 @@ func (m *Manager) runLogin(ctx context.Context, store *state.Store, guardCh chan
 		m.state = State{Phase: PhaseError, Username: username, Error: msg}
 	} else {
 		m.sess = sess
-		name := username
-		m.state = State{Phase: PhaseLoggedIn, Username: name}
+		m.state = State{Phase: PhaseLoggedIn, Username: username}
 	}
 	m.mu.Unlock()
 	m.broadcast()
@@ -290,9 +290,9 @@ func (m *Manager) Logout() {
 
 // EnsureSession returns a live session, silently resuming from a cached
 // refresh token for username if there is no live session (or the previous CM
-// connection has died). It never prompts: if no token is cached (or the resume
-// fails) it returns an error so the caller can ask the user to log in
-// interactively.
+// connection has died). It never prompts: if no token is cached, or Steam turns
+// it down, the error matches ErrLoginRequired so the caller can ask the user to
+// log in interactively. Other errors pass by themselves.
 func (m *Manager) EnsureSession(ctx context.Context, username string) (*client.Session, error) {
 	for {
 		m.mu.Lock()
@@ -341,13 +341,9 @@ func (m *Manager) EnsureSession(ctx context.Context, username string) (*client.S
 
 		log.Printf("[STEAM] resuming session from refresh token")
 		holder := &sessionRef{}
-		sess, err := resumeLogin(ctx, client.Options{
-			Username: username,
-			Store:    store,
-			OnDisconnected: func() {
-				m.onSessionDisconnected(holder.sess)
-			},
-		})
+		sess, err := tokenLogon(ctx, store, username, func() {
+			m.onSessionDisconnected(holder.sess)
+		}, resumeTries)
 		holder.sess = sess
 
 		m.mu.Lock()
@@ -358,7 +354,10 @@ func (m *Manager) EnsureSession(ctx context.Context, username string) (*client.S
 			if ctx.Err() != nil {
 				return nil, fmt.Errorf("steam session not resumed: %w", err)
 			}
-			return nil, &loginRequiredError{msg: "steam session expired — log in again", cause: err}
+			if rejected(err) {
+				return nil, &loginRequiredError{msg: "steam session expired — log in again", cause: err}
+			}
+			return nil, fmt.Errorf("Steam could not be reached, the saved login is kept: %w", err) //nolint:staticcheck // shown as it is
 		}
 		m.sess = sess
 		m.state = State{Phase: PhaseLoggedIn, Username: username}
@@ -368,9 +367,6 @@ func (m *Manager) EnsureSession(ctx context.Context, username string) (*client.S
 		return sess, nil
 	}
 }
-
-// resumeLogin is client.Login; tests replace it to avoid a real Steam CM.
-var resumeLogin = client.Login
 
 type sessionRef struct {
 	sess *client.Session

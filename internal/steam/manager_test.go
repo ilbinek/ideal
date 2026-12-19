@@ -25,17 +25,17 @@ func testStore(t *testing.T) *state.Store {
 
 func TestEnsureSessionReconnectsDeadSession(t *testing.T) {
 	st := testStore(t)
-	orig := resumeLogin
-	t.Cleanup(func() { resumeLogin = orig })
+	orig := login
+	t.Cleanup(func() { login = orig })
 
 	live := client.UnconnectedSession()
 	var calls atomic.Int32
-	resumeLogin = func(ctx context.Context, opts client.Options) (*client.Session, error) {
+	login = func(ctx context.Context, opts client.Options) (*client.Session, *client.Approved, error) {
 		calls.Add(1)
 		if opts.Username != "user" {
 			t.Errorf("username %q", opts.Username)
 		}
-		return live, nil
+		return live, nil, nil
 	}
 
 	m := &Manager{
@@ -52,26 +52,26 @@ func TestEnsureSessionReconnectsDeadSession(t *testing.T) {
 		t.Fatal("EnsureSession returned the dead session instead of reconnecting")
 	}
 	if calls.Load() != 1 {
-		t.Fatalf("resumeLogin calls = %d, want 1", calls.Load())
+		t.Fatalf("login calls = %d, want 1", calls.Load())
 	}
 }
 
 func TestEnsureSessionSerializesConcurrentResumes(t *testing.T) {
 	st := testStore(t)
-	orig := resumeLogin
-	t.Cleanup(func() { resumeLogin = orig })
+	orig := login
+	t.Cleanup(func() { login = orig })
 
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var calls atomic.Int32
 	live := client.UnconnectedSession()
-	resumeLogin = func(ctx context.Context, opts client.Options) (*client.Session, error) {
+	login = func(ctx context.Context, opts client.Options) (*client.Session, *client.Approved, error) {
 		n := calls.Add(1)
 		if n == 1 {
 			close(started)
 			<-release
 		}
-		return live, nil
+		return live, nil, nil
 	}
 
 	m := &Manager{
@@ -91,7 +91,7 @@ func TestEnsureSessionSerializesConcurrentResumes(t *testing.T) {
 	select {
 	case <-started:
 	case <-time.After(2 * time.Second):
-		t.Fatal("resumeLogin was not called")
+		t.Fatal("login was not called")
 	}
 	time.Sleep(50 * time.Millisecond)
 	if calls.Load() != 1 {
@@ -106,11 +106,11 @@ func TestEnsureSessionRequiresToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	orig := resumeLogin
-	t.Cleanup(func() { resumeLogin = orig })
-	resumeLogin = func(ctx context.Context, opts client.Options) (*client.Session, error) {
+	orig := login
+	t.Cleanup(func() { login = orig })
+	login = func(ctx context.Context, opts client.Options) (*client.Session, *client.Approved, error) {
 		t.Fatal("should not resume without a token")
-		return nil, nil
+		return nil, nil, nil
 	}
 	m := &Manager{store: st, subs: make(map[chan State]struct{})}
 	_, err = m.EnsureSession(context.Background(), "user")
