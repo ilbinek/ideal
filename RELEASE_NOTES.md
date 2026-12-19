@@ -1,6 +1,6 @@
 # Release notes
 
-## Next release (after v1.2.0)
+## v1.2.1 (after v1.2.0)
 
 ### Fixed
 
